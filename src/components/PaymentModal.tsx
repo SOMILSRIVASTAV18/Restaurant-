@@ -3,9 +3,11 @@ import {
   BadgeCheck,
   Check,
   ChevronLeft,
+  Clock,
   Copy,
   ExternalLink,
   QrCode,
+  ShieldCheck,
   Store,
   Utensils,
 } from 'lucide-react';
@@ -30,12 +32,17 @@ export function PaymentModal({
   onSuccess,
 }: PaymentModalProps) {
   const [method, setMethod] = useState<PaymentMethod>(
-    order.paymentMethod === 'card' ? 'upi' : order.paymentMethod || 'upi'
+    order.paymentMethod === 'card'
+      ? 'upi'
+      : order.orderType === 'takeaway' && order.paymentMethod === 'table'
+        ? 'upi'
+        : order.paymentMethod || 'upi'
   );
   const [copiedId, setCopiedId] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [localConfirmedNonUpi, setLocalConfirmedNonUpi] = useState(false);
+  const [changeMethodRequested, setChangeMethodRequested] = useState(false);
   const [error, setError] = useState('');
 
   const cur = settings.currencySymbol;
@@ -48,6 +55,12 @@ export function PaymentModal({
         orderId: order.id,
       })
     : '';
+
+  const isPaidVerified = order.paymentStatus === 'paid';
+  const isUpiAwaitingVerification =
+    !changeMethodRequested &&
+    order.paymentMethod === 'upi' &&
+    order.paymentStatus === 'awaiting_verification';
 
   const handleCopyUpi = () => {
     if (!settings.upiId) return;
@@ -68,7 +81,7 @@ export function PaymentModal({
     setError('');
 
     if (method === 'upi' && !settings.upiId) {
-      setError('Restaurant UPI ID is not configured yet. Choose Pay at Table or Counter.');
+      setError('Restaurant UPI ID is not configured yet. Choose Pay at Counter or Table.');
       return;
     }
 
@@ -83,18 +96,27 @@ export function PaymentModal({
             : 'PAY-AT-TABLE';
 
       await updateOrderPaymentByCustomer(order.id, method, paymentStatus, ref);
-      onSuccess(
-        method === 'upi'
-          ? `UPI payment marked complete for ${order.orderNumber}.`
-          : `Set to ${method === 'counter' ? 'Pay at Counter' : 'Pay at Table'}.`
-      );
-      setCompleted(true);
+      setChangeMethodRequested(false);
+      if (method === 'upi') {
+        onSuccess(`Order ${order.orderNumber} placed — UPI verification pending.`);
+      } else {
+        setLocalConfirmedNonUpi(true);
+        onSuccess(`Set to ${method === 'counter' ? 'Pay at Counter' : 'Pay at Table'}.`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update payment option.');
     } finally {
       setSaving(false);
     }
   };
+
+  const headerTitle = isPaidVerified
+    ? 'Payment Verified'
+    : isUpiAwaitingVerification
+      ? 'Order Placed'
+      : localConfirmedNonUpi
+        ? 'Order Confirmed'
+        : 'Payment Methods';
 
   return (
     <div
@@ -104,7 +126,7 @@ export function PaymentModal({
       aria-label={`Payment Methods for ${order.orderNumber}`}
     >
       <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full overflow-hidden max-h-[92vh] flex flex-col">
-        {/* Top Bar matching image_8af4e719 */}
+        {/* Top Bar */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100">
           <button
             type="button"
@@ -114,29 +136,135 @@ export function PaymentModal({
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
-          <h3 className="text-base font-bold text-zinc-950">
-            {completed ? 'Confirmation' : 'Payment Methods'}
-          </h3>
+          <h3 className="text-base font-bold text-zinc-950">{headerTitle}</h3>
           <span className="w-10" />
         </div>
 
-        {completed ? (
-          /* Success Screen matching image_ece43b61 */
-          <div className="p-8 text-center space-y-6">
+        {/* SCREEN 1: PAYMENT VERIFIED (Only after Staff/Owner verifies payment -> paymentStatus === 'paid') */}
+        {isPaidVerified ? (
+          <div className="p-7 text-center space-y-6">
+            <div className="w-24 h-24 rounded-full bg-emerald-50 border border-emerald-200 mx-auto flex items-center justify-center">
+              <BadgeCheck className="w-14 h-14 text-[#22A447]" />
+            </div>
+
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-[#22A447] text-[11px] font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Payment Verified
+              </span>
+              <h4 className="text-xl font-bold text-zinc-950">Payment Verified!</h4>
+              <p className="text-xs text-zinc-500">
+                Your payment for order{' '}
+                <span className="font-mono font-semibold text-zinc-800">{order.orderNumber}</span>{' '}
+                ({formatMoney(order.totalAmount, cur)}) has been verified.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F5F5F7] text-xs space-y-1.5 text-left">
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Order ID</span>
+                <span className="font-mono font-bold text-zinc-950">{order.orderNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Method</span>
+                <span className="font-semibold text-zinc-900 uppercase">
+                  {order.paymentMethod}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Amount Paid</span>
+                <span className="font-mono font-bold text-[#22A447] tabular-nums">
+                  {formatMoney(order.totalAmount, cur)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {onOpenReceipt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenReceipt(order);
+                  }}
+                  className="w-full h-12 rounded-full bg-[#FF5A1F] hover:bg-[#E84D14] text-white text-sm font-semibold cursor-pointer"
+                >
+                  View E-Receipt
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full h-12 rounded-full bg-[#F5F5F7] hover:bg-zinc-200 text-zinc-900 text-sm font-semibold cursor-pointer"
+              >
+                Track Order
+              </button>
+            </div>
+          </div>
+        ) : isUpiAwaitingVerification ? (
+          /* SCREEN 2: UPI ORDER SUCCESSFUL + PAYMENT VERIFICATION PENDING */
+          <div className="p-7 text-center space-y-6">
+            <div className="w-24 h-24 rounded-full bg-orange-50 border border-orange-200 mx-auto flex items-center justify-center">
+              <Clock className="w-12 h-12 text-[#FF5A1F]" />
+            </div>
+
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-50 border border-orange-200 text-[#FF5A1F] text-[11px] font-bold">
+                <Clock className="w-3.5 h-3.5" />
+                Payment Verification Pending
+              </span>
+              <h4 className="text-xl font-bold text-zinc-950">Order Successful!</h4>
+              <p className="text-xs text-zinc-500 leading-relaxed max-w-xs mx-auto">
+                Order <span className="font-mono font-semibold text-zinc-800">{order.orderNumber}</span>{' '}
+                ({formatMoney(order.totalAmount, cur)}) has been sent to the kitchen. This screen updates automatically once our staff verifies your UPI payment.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              {onOpenReceipt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenReceipt(order);
+                  }}
+                  className="w-full h-12 rounded-full bg-[#FF5A1F] hover:bg-[#E84D14] text-white text-sm font-semibold cursor-pointer"
+                >
+                  View E-Receipt
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full h-12 rounded-full bg-[#F5F5F7] hover:bg-zinc-200 text-zinc-900 text-sm font-semibold cursor-pointer"
+              >
+                Track Order
+              </button>
+              <button
+                type="button"
+                onClick={() => setChangeMethodRequested(true)}
+                className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 pt-1 cursor-pointer"
+              >
+                Switch Payment Method
+              </button>
+            </div>
+          </div>
+        ) : localConfirmedNonUpi ? (
+          /* SCREEN 3: PAY AT TABLE / COUNTER ORDER CONFIRMED */
+          <div className="p-7 text-center space-y-6">
             <div className="w-24 h-24 rounded-full bg-orange-50 mx-auto flex items-center justify-center">
               <BadgeCheck className="w-14 h-14 text-[#FF5A1F]" />
             </div>
             <div className="space-y-1.5">
-              <h4 className="text-xl font-bold text-zinc-950">
-                {method === 'upi' ? 'Payment Successful!' : 'Order Confirmed!'}
-              </h4>
+              <h4 className="text-xl font-bold text-zinc-950">Order Confirmed!</h4>
               <p className="text-xs text-zinc-500">
                 Order <span className="font-mono font-semibold">{order.orderNumber}</span> ·{' '}
-                {formatMoney(order.totalAmount, cur)}
+                {formatMoney(order.totalAmount, cur)} (
+                {method === 'table' ? 'Pay at Table' : 'Pay at Counter'})
               </p>
             </div>
 
-            <div className="space-y-2.5 pt-2">
+            <div className="space-y-2.5 pt-1">
               {onOpenReceipt && (
                 <button
                   type="button"
@@ -159,6 +287,7 @@ export function PaymentModal({
             </div>
           </div>
         ) : (
+          /* SCREEN 4: CHOOSE / COMPLETE PAYMENT */
           <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
             <div className="flex items-center justify-between px-4 py-3 rounded-2xl bg-[#F5F5F7] text-xs">
               <span className="text-zinc-600 font-medium">Order {order.orderNumber}</span>
@@ -175,12 +304,16 @@ export function PaymentModal({
                   sub: 'Pay directly in any UPI app',
                   icon: QrCode,
                 },
-                {
-                  id: 'table' as PaymentMethod,
-                  label: 'Pay at Table',
-                  sub: 'Settle bill at your table',
-                  icon: Utensils,
-                },
+                ...(order.orderType === 'dine-in'
+                  ? [
+                      {
+                        id: 'table' as PaymentMethod,
+                        label: 'Pay at Table',
+                        sub: 'Settle bill at your table',
+                        icon: Utensils,
+                      },
+                    ]
+                  : []),
                 {
                   id: 'counter' as PaymentMethod,
                   label: 'Pay at Counter',

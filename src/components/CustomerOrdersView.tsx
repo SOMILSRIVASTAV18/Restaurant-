@@ -32,8 +32,8 @@ const PROGRESS_STEPS: { key: OrderStatus; label: string; icon: typeof ClipboardL
 ];
 
 const PAYMENT_LABELS: Record<Order['paymentStatus'], string> = {
-  paid: 'Paid',
-  awaiting_verification: 'UPI Paid (Verifying)',
+  paid: 'Payment Verified',
+  awaiting_verification: 'Payment Verification Pending',
   pending: 'Payment Due',
 };
 
@@ -83,12 +83,11 @@ export function CustomerOrdersView({
           {orders.map((order) => {
             const activeIndex = PROGRESS_STEPS.findIndex((s) => s.key === order.status);
             const isCancelled = order.status === 'cancelled';
-            const canPay =
-              !isCancelled && order.status !== 'completed' && order.paymentStatus !== 'paid';
+            const canOpenPaymentScreen = !isCancelled && (order.status !== 'completed' || order.paymentStatus === 'paid');
 
             return (
               <div key={order.id} className="space-y-4 pb-6 border-b border-zinc-100 last:border-0">
-                {/* Order Summary Card matching image_2112b95f */}
+                {/* Order Summary Card */}
                 <div className="p-4 rounded-2xl border border-zinc-200/80 bg-white space-y-2.5">
                   {order.items.map((item, idx) => (
                     <div
@@ -128,7 +127,7 @@ export function CustomerOrdersView({
                   </div>
                 </div>
 
-                {/* Order Details Card matching image_2112b95f */}
+                {/* Order Details Card */}
                 <div className="space-y-2">
                   <p className="text-sm font-bold text-zinc-950">Order Details</p>
                   <div className="p-4 rounded-2xl border border-zinc-200/80 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -144,26 +143,41 @@ export function CustomerOrdersView({
                           {order.orderType === 'dine-in'
                             ? `Table ${order.tableNumber || ''}`
                             : 'Takeaway'}{' '}
-                          · {PAYMENT_LABELS[order.paymentStatus]}
+                          ·{' '}
+                          <span
+                            className={`font-semibold ${
+                              order.paymentStatus === 'paid'
+                                ? 'text-[#22A447]'
+                                : order.paymentStatus === 'awaiting_verification'
+                                  ? 'text-[#FF5A1F]'
+                                  : 'text-zinc-600'
+                            }`}
+                          >
+                            {PAYMENT_LABELS[order.paymentStatus]}
+                          </span>
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {canPay && (
+                      {canOpenPaymentScreen && (
                         <button
                           type="button"
                           onClick={() => onOpenPayment(order)}
                           className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-full cursor-pointer ${
-                            order.paymentStatus === 'awaiting_verification'
-                              ? 'text-zinc-800 bg-orange-50 border border-orange-200 hover:bg-orange-100'
-                              : 'text-white bg-[#FF5A1F] hover:bg-[#E84D14]'
+                            order.paymentStatus === 'paid'
+                              ? 'text-[#22A447] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100'
+                              : order.paymentStatus === 'awaiting_verification'
+                                ? 'text-[#FF5A1F] bg-orange-50 border border-orange-200 hover:bg-orange-100'
+                                : 'text-white bg-[#FF5A1F] hover:bg-[#E84D14]'
                           }`}
                         >
                           <CreditCard className="w-3.5 h-3.5" />
-                          {order.paymentStatus === 'awaiting_verification'
-                            ? 'UPI Submitted · Change'
-                            : 'Pay'}
+                          {order.paymentStatus === 'paid'
+                            ? 'Payment Verified'
+                            : order.paymentStatus === 'awaiting_verification'
+                              ? 'Verification Pending'
+                              : 'Pay'}
                         </button>
                       )}
                       <button

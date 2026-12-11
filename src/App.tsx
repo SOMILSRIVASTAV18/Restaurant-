@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChefHat, ClipboardList, Home, LogOut, ShoppingBag, User } from 'lucide-react';
+import {
+  ChefHat,
+  ClipboardList,
+  Home,
+  LayoutDashboard,
+  LogOut,
+  Settings,
+  ShoppingBag,
+  User,
+} from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
 import { StorefrontView } from './components/StorefrontView';
@@ -131,11 +140,16 @@ function RestaurantWorkspace() {
     return subscribeStaff(setStaff);
   }, [authReady, user, isOwner]);
 
-  // Redirect staff/owner straight into their portal if they logged in from the Entry Gate
+  // Route Staff & Owner strictly to their own portal on login or load
   useEffect(() => {
-    if (redirectToStaffAfterLogin && authReady && isStaff) {
+    if (!authReady || !isStaff) return;
+    if (redirectToStaffAfterLogin) {
       setRedirectToStaffAfterLogin(false);
-      setView(isOwner ? 'owner' : 'staff');
+    }
+    if (isOwner) {
+      setView((prev) => (prev === 'storefront' || prev === 'orders' ? 'owner' : prev));
+    } else {
+      setView('staff');
     }
   }, [redirectToStaffAfterLogin, authReady, isStaff, isOwner]);
 
@@ -241,22 +255,34 @@ function RestaurantWorkspace() {
     setView('storefront');
   };
 
-  const navItems: { id: WorkspaceView; label: string }[] = [
-    { id: 'storefront', label: 'Menu' },
-    { id: 'orders', label: `Orders${customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}` },
-    ...(isStaff ? [{ id: 'staff' as WorkspaceView, label: 'Kitchen' }] : []),
-    ...(isOwner ? [{ id: 'owner' as WorkspaceView, label: 'Owner' }] : []),
-    ...(isOwner ? [{ id: 'settings' as WorkspaceView, label: 'Settings' }] : []),
-  ];
+  const navItems: { id: WorkspaceView; label: string }[] = isOwner
+    ? [
+        { id: 'owner', label: 'Owner' },
+        { id: 'staff', label: 'Kitchen' },
+        { id: 'settings', label: 'Settings' },
+      ]
+    : isStaff
+      ? [{ id: 'staff', label: 'Kitchen & Floor' }]
+      : [
+          { id: 'storefront', label: 'Menu' },
+          {
+            id: 'orders',
+            label: `Orders${customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}`,
+          },
+        ];
 
-  const activeView: WorkspaceView =
-    (view === 'staff' && !isStaff) ||
-    ((view === 'owner' || view === 'settings') && !isOwner)
-      ? 'storefront'
-      : view;
+  const activeView: WorkspaceView = isOwner
+    ? view === 'owner' || view === 'staff' || view === 'settings'
+      ? view
+      : 'owner'
+    : isStaff
+      ? 'staff'
+      : view === 'orders'
+        ? 'orders'
+        : 'storefront';
 
-  // Loading state while resolving a scanned QR ?table= link from Firestore
-  if (pendingUrlTableParam && !tablesLoaded && (activeView === 'storefront' || activeView === 'orders')) {
+  // Loading state while resolving a scanned QR ?table= link from Firestore (customers only)
+  if (!isStaff && pendingUrlTableParam && !tablesLoaded) {
     return (
       <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center space-y-3">
         <div className="w-12 h-12 rounded-full border-4 border-zinc-200 border-t-[#FF5A1F] animate-spin" />
@@ -266,7 +292,7 @@ function RestaurantWorkspace() {
   }
 
   // Require table QR scan, table code entry, or Pickup/Takeaway before entering customer app
-  if (entryMode === 'pending' && (activeView === 'storefront' || activeView === 'orders')) {
+  if (!isStaff && entryMode === 'pending') {
     return (
       <TableEntryGate
         settings={settings}
@@ -296,12 +322,12 @@ function RestaurantWorkspace() {
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-zinc-900">
-      {/* Top Bar: 3-zone desktop header; non-sticky compact header on mobile so fixed bottom bar stays well under 15% viewport height */}
+      {/* Top Bar */}
       <header className="no-print bg-white border-b border-zinc-100 md:sticky md:top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
-            onClick={() => setView('storefront')}
+            onClick={() => setView(isOwner ? 'owner' : isStaff ? 'staff' : 'storefront')}
             className="text-lg sm:text-xl font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {settings.restaurantName}
@@ -340,35 +366,36 @@ function RestaurantWorkspace() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {isOwner && (
+            {isStaff ? (
               <>
+                <span className="hidden sm:inline-flex items-center px-3 py-1 rounded-full bg-orange-50 text-[#FF5A1F] text-xs font-semibold">
+                  {isOwner ? 'Owner' : staffProfile?.role || 'Staff'}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setView(activeView === 'owner' ? 'storefront' : 'owner')}
-                  className="md:hidden min-h-[36px] px-3 text-xs font-semibold rounded-full bg-[#F5F5F7] text-zinc-800 whitespace-nowrap cursor-pointer"
+                  onClick={async () => {
+                    await logout();
+                    exitToEntryGate();
+                  }}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-zinc-800 bg-[#F5F5F7] hover:bg-zinc-200 rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {activeView === 'owner' ? 'Menu' : 'Owner'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView(activeView === 'settings' ? 'storefront' : 'settings')}
-                  className="md:hidden min-h-[36px] px-3 text-xs font-semibold rounded-full bg-[#F5F5F7] text-zinc-800 whitespace-nowrap cursor-pointer"
-                >
-                  {activeView === 'settings' ? 'Done' : 'Settings'}
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
                 </button>
               </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setView('storefront');
+                  setCartOpen(true);
+                }}
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Cart ({cartCount})</span>
+              </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setView('storefront');
-                setCartOpen(true);
-              }}
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Cart ({cartCount})</span>
-            </button>
           </div>
         </div>
       </header>
@@ -386,7 +413,7 @@ function RestaurantWorkspace() {
           </div>
         )}
 
-        {activeView === 'storefront' && (
+        {!isStaff && activeView === 'storefront' && (
           <StorefrontView
             settings={settings}
             categories={categories}
@@ -422,7 +449,7 @@ function RestaurantWorkspace() {
           />
         )}
 
-        {activeView === 'orders' && (
+        {!isStaff && activeView === 'orders' && (
           <CustomerOrdersView
             orders={customerOrders}
             settings={settings}
@@ -463,81 +490,113 @@ function RestaurantWorkspace() {
         {activeView === 'settings' && isOwner && <SettingsView settings={settings} />}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar matching image_0f21dbc0 */}
-      <nav
-        aria-label="Mobile navigation"
-        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200 h-16 grid grid-cols-4 items-center px-2"
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setCartOpen(false);
-            setView('storefront');
-          }}
-          className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
-            activeView === 'storefront' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
-          }`}
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      {isOwner ? (
+        <nav
+          aria-label="Owner mobile navigation"
+          className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200 h-16 grid grid-cols-4 items-center px-2"
         >
-          <Home className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">Home</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setView('owner')}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+              activeView === 'owner' ? 'text-[#FF5A1F]' : 'text-zinc-500'
+            }`}
+          >
+            <LayoutDashboard className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Owner</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setCartOpen(false);
-            setView('orders');
-          }}
-          className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
-            activeView === 'orders' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
-          }`}
+          <button
+            type="button"
+            onClick={() => setView('staff')}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+              activeView === 'staff' ? 'text-[#FF5A1F]' : 'text-zinc-500'
+            }`}
+          >
+            <ChefHat className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Kitchen</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView('settings')}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+              activeView === 'settings' ? 'text-[#FF5A1F]' : 'text-zinc-500'
+            }`}
+          >
+            <Settings className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              await logout();
+              exitToEntryGate();
+            }}
+            className="flex flex-col items-center justify-center gap-0.5 h-full text-zinc-500 cursor-pointer"
+          >
+            <LogOut className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Sign Out</span>
+          </button>
+        </nav>
+      ) : !isStaff ? (
+        <nav
+          aria-label="Mobile navigation"
+          className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200 h-16 grid grid-cols-4 items-center px-2"
         >
-          <ClipboardList className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">
-            Orders{customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setView('storefront');
-            setCartOpen(true);
-          }}
-          className={`relative flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
-            cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
-          }`}
-        >
-          <div className="relative">
-            <ShoppingBag className="w-5 h-5" />
-            {cartCount > 0 && (
-              <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5A1F] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
-                {cartCount}
-              </span>
-            )}
-          </div>
-          <span className="text-[10px] font-semibold">Cart</span>
-        </button>
-
-        {isStaff ? (
           <button
             type="button"
             onClick={() => {
               setCartOpen(false);
-              setView(activeView === 'staff' && isOwner ? 'owner' : 'staff');
+              setView('storefront');
             }}
             className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
-              activeView === 'staff' || activeView === 'owner' || activeView === 'settings'
-                ? 'text-[#FF5A1F]'
-                : 'text-zinc-500'
+              activeView === 'storefront' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
             }`}
           >
-            <ChefHat className="w-5 h-5" />
+            <Home className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Home</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCartOpen(false);
+              setView('orders');
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+              activeView === 'orders' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
+            }`}
+          >
+            <ClipboardList className="w-5 h-5" />
             <span className="text-[10px] font-semibold">
-              {isOwner && activeView === 'staff' ? 'Owner' : 'Kitchen'}
+              Orders{customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}
             </span>
           </button>
-        ) : (
+
+          <button
+            type="button"
+            onClick={() => {
+              setView('storefront');
+              setCartOpen(true);
+            }}
+            className={`relative flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+              cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
+            }`}
+          >
+            <div className="relative">
+              <ShoppingBag className="w-5 h-5" />
+              {cartCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5A1F] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {cartCount}
+                </span>
+              )}
+            </div>
+            <span className="text-[10px] font-semibold">Cart</span>
+          </button>
+
           <button
             type="button"
             onClick={() => signInWithGoogle()}
@@ -546,8 +605,8 @@ function RestaurantWorkspace() {
             <User className="w-5 h-5" />
             <span className="text-[10px] font-semibold">Staff</span>
           </button>
-        )}
-      </nav>
+        </nav>
+      ) : null}
 
       <footer className="no-print border-t border-zinc-100 bg-white mt-auto pb-16 md:pb-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-zinc-500">

@@ -50,29 +50,35 @@ export function SettingsView({ settings }: SettingsViewProps) {
       })
     : '';
 
+  const inputClass =
+    'w-full h-11 px-3.5 text-sm bg-[#F5F5F7] border border-transparent focus:bg-white focus:border-[#FF5A1F] rounded-2xl focus:outline-none transition-colors';
+
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-6 pb-24 md:pb-16">
       <div>
-        <h1 className="font-display text-3xl font-semibold text-zinc-950">
-          Restaurant Settings &amp; UPI Setup
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF5A1F]">
+          Owner Configuration
+        </p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-zinc-950 tracking-tight mt-0.5">
+          Restaurant Settings &amp; UPI
         </h1>
-        <p className="text-sm text-zinc-500 mt-1">
-          Changes here update the website storefront, printed receipts, and customer UPI payment codes in real time
+        <p className="text-xs sm:text-sm text-zinc-500 mt-1">
+          Changes here sync live across menus, printed receipts, and customer UPI payment codes
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-8 bg-white border border-zinc-200 rounded-xl p-6 sm:p-8 space-y-6"
+          className="lg:col-span-8 bg-white border border-zinc-200/80 rounded-3xl p-5 sm:p-7 space-y-6 shadow-2xs"
         >
           <div className="space-y-4">
-            <h2 className="text-base font-semibold text-zinc-900 border-b border-zinc-200 pb-2">
+            <h2 className="text-sm font-bold text-zinc-950 border-b border-zinc-100 pb-2.5">
               Brand &amp; Details
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                   Restaurant Name
                 </label>
                 <input
@@ -81,38 +87,36 @@ export function SettingsView({ settings }: SettingsViewProps) {
                   value={form.restaurantName}
                   onChange={(e) => setForm({ ...form, restaurantName: e.target.value })}
                   maxLength={FIELD_LIMITS.restaurantNameMax}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className={inputClass}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
-                  Tagline
-                </label>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Tagline</label>
                 <input
                   type="text"
                   value={form.tagline}
                   onChange={(e) => setForm({ ...form, tagline: e.target.value })}
                   maxLength={FIELD_LIMITS.taglineMax}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
-                About / Storefront Description
+              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                About / Description
               </label>
               <textarea
                 rows={3}
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 maxLength={FIELD_LIMITS.descriptionMax}
-                className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className="w-full p-3.5 text-sm bg-[#F5F5F7] border border-transparent focus:bg-white focus:border-[#FF5A1F] rounded-2xl focus:outline-none transition-colors"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
+              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                 Opening Hours
               </label>
               <input
@@ -120,17 +124,17 @@ export function SettingsView({ settings }: SettingsViewProps) {
                 value={form.openingHours}
                 onChange={(e) => setForm({ ...form, openingHours: e.target.value })}
                 maxLength={120}
-                className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className={inputClass}
               />
             </div>
           </div>
 
           <div className="space-y-4">
-            <h2 className="text-base font-semibold text-zinc-900 border-b border-zinc-200 pb-2">
-              Address &amp; Contact Details
+            <h2 className="text-sm font-bold text-zinc-950 border-b border-zinc-100 pb-2.5">
+              Address &amp; Contact
             </h2>
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
+              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                 Street Address
               </label>
               <input
@@ -139,13 +143,13 @@ export function SettingsView({ settings }: SettingsViewProps) {
                 value={form.address}
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
                 maxLength={FIELD_LIMITS.addressMax}
-                className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                className={inputClass}
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                   Contact Phone
                 </label>
                 <input
@@ -154,11 +158,11 @@ export function SettingsView({ settings }: SettingsViewProps) {
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   maxLength={FIELD_LIMITS.phoneMax}
-                  className="w-full px-3 py-2 text-sm font-mono border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className={`${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                   Contact Email
                 </label>
                 <input
@@ -166,19 +170,19 @@ export function SettingsView({ settings }: SettingsViewProps) {
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   maxLength={FIELD_LIMITS.emailMax}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className={inputClass}
                 />
               </div>
             </div>
           </div>
 
           <div className="space-y-4">
-            <h2 className="text-base font-semibold text-zinc-900 border-b border-zinc-200 pb-2">
-              UPI Payment &amp; Billing Configuration
+            <h2 className="text-sm font-bold text-zinc-950 border-b border-zinc-100 pb-2.5">
+              UPI Payment &amp; Billing
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                   Merchant UPI ID (VPA)
                 </label>
                 <input
@@ -187,32 +191,32 @@ export function SettingsView({ settings }: SettingsViewProps) {
                   onChange={(e) => setForm({ ...form, upiId: e.target.value })}
                   placeholder="merchant@okaxis"
                   maxLength={FIELD_LIMITS.upiIdMax}
-                  className="w-full px-3 py-2 text-sm font-mono border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className={`${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
-                  UPI Payee / Account Name
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                  UPI Payee Name
                 </label>
                 <input
                   type="text"
                   value={form.upiPayeeName}
                   onChange={(e) => setForm({ ...form, upiPayeeName: e.target.value })}
                   maxLength={FIELD_LIMITS.restaurantNameMax}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                   Currency
                 </label>
                 <select
                   value={form.currencySymbol}
                   onChange={(e) => setForm({ ...form, currencySymbol: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg bg-white"
+                  className={inputClass}
                 >
                   <option value="₹">INR (₹)</option>
                   <option value="$">USD ($)</option>
@@ -220,13 +224,13 @@ export function SettingsView({ settings }: SettingsViewProps) {
                   <option value="£">GBP (£)</option>
                 </select>
               </div>
-              <div className="px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-lg text-xs text-zinc-600">
-                All menu item prices are tax-inclusive. No additional tax or service charge is added at checkout.
+              <div className="px-4 py-3 bg-[#F5F5F7] rounded-2xl text-xs text-zinc-600">
+                All menu prices are tax-inclusive. No additional taxes are added at checkout.
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
+              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
                 Receipt Footer Note
               </label>
               <input
@@ -234,19 +238,19 @@ export function SettingsView({ settings }: SettingsViewProps) {
                 value={form.receiptFooter}
                 onChange={(e) => setForm({ ...form, receiptFooter: e.target.value })}
                 maxLength={240}
-                className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg"
+                className={inputClass}
               />
             </div>
           </div>
 
           {error && (
-            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-2.5">
               {error}
             </p>
           )}
 
           {saved && (
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#22A447] bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-2.5">
               <Check className="w-4 h-4" />
               Settings saved and synced across storefront, receipts, and UPI QR codes.
             </div>
@@ -256,7 +260,7 @@ export function SettingsView({ settings }: SettingsViewProps) {
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] disabled:opacity-50 rounded-full transition-colors cursor-pointer"
+              className="min-h-[48px] inline-flex items-center gap-2 px-7 py-3 text-sm font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] disabled:opacity-50 rounded-full transition-colors cursor-pointer"
             >
               <Save className="w-4 h-4" />
               {saving ? 'Saving...' : 'Save Restaurant Settings'}
@@ -265,14 +269,14 @@ export function SettingsView({ settings }: SettingsViewProps) {
         </form>
 
         {/* Live UPI & Receipt Preview */}
-        <aside className="lg:col-span-4 bg-white border border-zinc-200 rounded-2xl p-6 space-y-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+        <aside className="lg:col-span-4 bg-white border border-zinc-200/80 rounded-3xl p-6 space-y-5 shadow-2xs">
+          <div className="flex items-center gap-2 text-sm font-bold text-zinc-950">
             <QrCode className="w-4 h-4 text-[#FF5A1F]" />
             Live Receipt &amp; UPI Preview
           </div>
 
-          <div className="border border-dashed border-zinc-300 rounded-lg p-5 font-mono text-xs text-center space-y-2 bg-zinc-50">
-            <p className="font-display text-lg font-bold text-zinc-950">
+          <div className="border border-dashed border-zinc-300 rounded-2xl p-5 font-mono text-xs text-center space-y-2 bg-[#F5F5F7]">
+            <p className="text-base font-bold text-zinc-950">
               {form.restaurantName || 'Restaurant Name'}
             </p>
             <p className="text-[11px] text-zinc-600">{form.address}</p>
@@ -280,10 +284,10 @@ export function SettingsView({ settings }: SettingsViewProps) {
 
             {previewUpiUri ? (
               <div className="pt-3 flex flex-col items-center">
-                <div className="bg-white p-2.5 rounded-lg border border-zinc-200">
+                <div className="bg-white p-2.5 rounded-2xl border border-zinc-200">
                   <QRCodeSVG value={previewUpiUri} size={116} level="M" />
                 </div>
-                <p className="text-[11px] text-zinc-700 mt-2 font-medium">{form.upiId}</p>
+                <p className="text-[11px] text-zinc-800 mt-2 font-semibold">{form.upiId}</p>
                 <p className="text-[10px] text-zinc-500">
                   Payee: {form.upiPayeeName || form.restaurantName}
                 </p>

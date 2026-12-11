@@ -496,8 +496,11 @@ export function OwnerDashboardView({
     <div className="space-y-6 pb-20">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-zinc-950">
-            Owner Operations Console
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF5A1F]">
+            Owner Portal
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-zinc-950 tracking-tight mt-0.5">
+            Restaurant Operations
           </h1>
           <p className="text-xs sm:text-sm text-zinc-500 mt-1">
             Categories, dish customizations, availability, table QR codes, offers, staff, and sales
@@ -585,9 +588,9 @@ export function OwnerDashboardView({
                 sub: `${tables.filter((t) => t.status === 'occupied').length} occupied tables`,
               },
             ].map((kpi) => (
-              <div key={kpi.label} className="bg-white border border-zinc-200 rounded-2xl p-5">
-                <p className="text-xs text-zinc-500">{kpi.label}</p>
-                <p className="text-xl sm:text-2xl font-mono font-semibold text-zinc-950 mt-1.5 tabular-nums">
+              <div key={kpi.label} className="bg-white border border-zinc-200/80 rounded-3xl p-5 shadow-2xs">
+                <p className="text-xs text-zinc-500 font-medium">{kpi.label}</p>
+                <p className="text-xl sm:text-2xl font-mono font-bold text-zinc-950 mt-1.5 tabular-nums">
                   {kpi.value}
                 </p>
                 <p className="text-xs text-zinc-500 mt-1">{kpi.sub}</p>
@@ -1592,7 +1595,9 @@ export function OwnerDashboardView({
                     <div className="flex items-center gap-2">
                       <span className="capitalize text-zinc-700">{order.paymentMethod}</span>
                       {order.paymentStatus === 'paid' ? (
-                        <span className="text-[#22A447] font-semibold">Paid</span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#22A447] font-semibold">
+                          Verified Paid
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -1611,9 +1616,15 @@ export function OwnerDashboardView({
                               );
                             }
                           }}
-                          className="px-2.5 py-0.5 bg-orange-50 text-[#FF5A1F] border border-orange-200 rounded-full font-semibold cursor-pointer"
+                          className={`px-3 py-1 rounded-full font-semibold cursor-pointer ${
+                            order.paymentStatus === 'awaiting_verification'
+                              ? 'bg-[#22A447] text-white'
+                              : 'bg-orange-50 text-[#FF5A1F] border border-orange-200'
+                          }`}
                         >
-                          Mark Paid
+                          {order.paymentStatus === 'awaiting_verification'
+                            ? 'Verify UPI Paid'
+                            : 'Mark Paid'}
                         </button>
                       )}
                     </div>
