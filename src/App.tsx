@@ -9,6 +9,8 @@ import { OwnerDashboardView } from './components/OwnerDashboardView';
 import { SettingsView } from './components/SettingsView';
 import { PaymentModal } from './components/PaymentModal';
 import { ReceiptModal } from './components/ReceiptModal';
+import { TableEntryGate } from './components/TableEntryGate';
+import { resolveTableByInput } from './utils/tableCode';
 import {
   DEFAULT_SETTINGS,
   STARTER_CATEGORIES,
@@ -52,6 +54,7 @@ function RestaurantWorkspace() {
   const [liveMenu, setLiveMenu] = useState<MenuItem[]>([]);
   const [liveOffers, setLiveOffers] = useState<Offer[]>([]);
   const [liveTables, setLiveTables] = useState<DiningTable[]>([]);
+  const [tablesLoaded, setTablesLoaded] = useState(false);
   const [signedInOrders, setSignedInOrders] = useState<Order[]>([]);
   const [guestOrders, setGuestOrders] = useState<Order[]>([]);
   const [guestOrderIds, setGuestOrderIds] = useState<string[]>(() => getGuestOrderIds());
@@ -62,11 +65,15 @@ function RestaurantWorkspace() {
   const [guestName, setGuestName] = useState(initialGuestProfile.name);
   const [guestPhone, setGuestPhone] = useState(initialGuestProfile.phone);
 
-  const [scannedTableId, setScannedTableId] = useState<string>(() => {
+  const [pendingUrlTableParam, setPendingUrlTableParam] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
     const params = new URLSearchParams(window.location.search);
-    return params.get('table') || '';
+    return (params.get('table') || params.get('code') || '').trim();
   });
+  const [entryMode, setEntryMode] = useState<'pending' | 'table' | 'takeaway'>('pending');
+  const [lockedTableId, setLockedTableId] = useState<string>('');
+  const [entryError, setEntryError] = useState<string>('');
+  const [redirectToStaffAfterLogin, setRedirectToStaffAfterLogin] = useState(false);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
@@ -80,7 +87,10 @@ function RestaurantWorkspace() {
     const u2 = subscribeCategories(setLiveCategories);
     const u3 = subscribeMenuItems(setLiveMenu);
     const u4 = subscribeOffers(setLiveOffers);
-    const u5 = subscribeTables(setLiveTables);
+    const u5 = subscribeTables((list) => {
+      setLiveTables(list);
+      setTablesLoaded(true);
+    });
     return () => {
       u1();
       u2();
@@ -121,6 +131,14 @@ function RestaurantWorkspace() {
     return subscribeStaff(setStaff);
   }, [authReady, user, isOwner]);
 
+  // Redirect staff/owner straight into their portal if they logged in from the Entry Gate
+  useEffect(() => {
+    if (redirectToStaffAfterLogin && authReady && isStaff) {
+      setRedirectToStaffAfterLogin(false);
+      setView(isOwner ? 'owner' : 'staff');
+    }
+  }, [redirectToStaffAfterLogin, authReady, isStaff, isOwner]);
+
   const settings = liveSettings || DEFAULT_SETTINGS;
   const isSamplePreview = liveMenu.length === 0;
   const categories: MenuCategoryDoc[] = useMemo(
@@ -139,6 +157,44 @@ function RestaurantWorkspace() {
     () => (liveTables.length > 0 ? liveTables : STARTER_TABLES),
     [liveTables]
   );
+
+  // Resolve scanned QR ?table= / ?code= URL param once live tables load
+  useEffect(() => {
+    if (!tablesLoaded || !pendingUrlTableParam) return;
+    const matched = resolveTableByInput(pendingUrlTableParam, tables);
+    if (matched) {
+      setLockedTableId(matched.id);
+      setEntryMode('table');
+      setEntryError('');
+    } else {
+      setLockedTableId('');
+      setEntryMode('pending');
+      setEntryError(
+        `Table "${pendingUrlTableParam}" was not found. Scan a valid table QR or choose Pickup / Takeaway.`
+      );
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('table');
+        url.searchParams.delete('code');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    }
+    setPendingUrlTableParam('');
+  }, [tablesLoaded, pendingUrlTableParam, tables]);
+
+  const lockedTable = useMemo(
+    () => (entryMode === 'table' ? tables.find((t) => t.id === lockedTableId) || null : null),
+    [entryMode, tables, lockedTableId]
+  );
+
+  // If an already-entered table is deleted live by owner, safely return to gate
+  useEffect(() => {
+    if (tablesLoaded && entryMode === 'table' && lockedTableId && !lockedTable) {
+      setEntryMode('pending');
+      setLockedTableId('');
+      setEntryError('This table is no longer available. Scan another table QR or choose Pickup / Takeaway.');
+    }
+  }, [tablesLoaded, entryMode, lockedTableId, lockedTable]);
 
   // Merge guest orders & signed-in orders deduplicated by ID
   const customerOrders = useMemo(() => {
@@ -171,6 +227,20 @@ function RestaurantWorkspace() {
 
   const cartCount = cart.reduce((sum, entry) => sum + entry.quantity, 0);
 
+  const exitToEntryGate = () => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('table');
+      url.searchParams.delete('code');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+    setCartOpen(false);
+    setLockedTableId('');
+    setEntryMode('pending');
+    setEntryError('');
+    setView('storefront');
+  };
+
   const navItems: { id: WorkspaceView; label: string }[] = [
     { id: 'storefront', label: 'Menu' },
     { id: 'orders', label: `Orders${customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}` },
@@ -184,6 +254,45 @@ function RestaurantWorkspace() {
     ((view === 'owner' || view === 'settings') && !isOwner)
       ? 'storefront'
       : view;
+
+  // Loading state while resolving a scanned QR ?table= link from Firestore
+  if (pendingUrlTableParam && !tablesLoaded && (activeView === 'storefront' || activeView === 'orders')) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <div className="w-12 h-12 rounded-full border-4 border-zinc-200 border-t-[#FF5A1F] animate-spin" />
+        <p className="text-sm font-semibold text-zinc-900">Opening table menu...</p>
+      </div>
+    );
+  }
+
+  // Require table QR scan, table code entry, or Pickup/Takeaway before entering customer app
+  if (entryMode === 'pending' && (activeView === 'storefront' || activeView === 'orders')) {
+    return (
+      <TableEntryGate
+        settings={settings}
+        tables={tables}
+        initialError={entryError}
+        onSelectTable={(table) => {
+          setLockedTableId(table.id);
+          setEntryMode('table');
+          setEntryError('');
+          setView('storefront');
+        }}
+        onSelectTakeaway={() => {
+          setLockedTableId('');
+          setEntryMode('takeaway');
+          setEntryError('');
+          setView('storefront');
+        }}
+        onStaffLogin={() => {
+          setRedirectToStaffAfterLogin(true);
+          signInWithGoogle();
+        }}
+        isStaffSignedIn={isStaff}
+        onOpenStaffView={() => setView(isOwner ? 'owner' : 'staff')}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-zinc-900">
@@ -283,7 +392,9 @@ function RestaurantWorkspace() {
             categories={categories}
             menuItems={menuItems}
             offers={offers}
-            tables={tables}
+            diningMode={entryMode === 'takeaway' ? 'takeaway' : 'table'}
+            lockedTable={lockedTable}
+            onChangeDiningMode={exitToEntryGate}
             isSamplePreview={isSamplePreview}
             cart={cart}
             setCart={setCart}
@@ -293,8 +404,6 @@ function RestaurantWorkspace() {
             setGuestName={setGuestName}
             guestPhone={guestPhone}
             setGuestPhone={setGuestPhone}
-            scannedTableId={scannedTableId}
-            setScannedTableId={setScannedTableId}
             isOwner={isOwner}
             onPublishStarter={async () => {
               await publishStarterRestaurantCatalog();

@@ -1,6 +1,6 @@
 {
   "name": "Saffron & Stone — Restaurant & POS",
   "description": "Restaurant dining storefront, live order tracking, UPI & counter billing, receipt printing, kitchen staff board, and owner analytics.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

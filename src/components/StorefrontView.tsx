@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronDown,
   ChevronLeft,
   Clock,
   Coffee,
@@ -44,7 +43,9 @@ interface StorefrontViewProps {
   categories: MenuCategoryDoc[];
   menuItems: MenuItem[];
   offers: Offer[];
-  tables: DiningTable[];
+  diningMode: 'table' | 'takeaway';
+  lockedTable: DiningTable | null;
+  onChangeDiningMode: () => void;
   isSamplePreview: boolean;
   cart: CartItem[];
   setCart: React.Dispatch<React.SetStateAction<CartItem[]>>;
@@ -54,8 +55,6 @@ interface StorefrontViewProps {
   setGuestName: (val: string) => void;
   guestPhone: string;
   setGuestPhone: (val: string) => void;
-  scannedTableId: string;
-  setScannedTableId: (id: string) => void;
   onOrderCreated: (orderId: string, orderObj: Order) => void;
   onPublishStarter?: () => Promise<void>;
   isOwner: boolean;
@@ -77,7 +76,9 @@ export function StorefrontView({
   categories,
   menuItems,
   offers,
-  tables,
+  diningMode,
+  lockedTable,
+  onChangeDiningMode,
   isSamplePreview,
   cart,
   setCart,
@@ -87,8 +88,6 @@ export function StorefrontView({
   setGuestName,
   guestPhone,
   setGuestPhone,
-  scannedTableId,
-  setScannedTableId,
   onOrderCreated,
   onPublishStarter,
   isOwner,
@@ -109,7 +108,7 @@ export function StorefrontView({
   const [confirmRemoveItem, setConfirmRemoveItem] = useState<CartItem | null>(null);
 
   // Checkout states (Cart ONLY shows Order Details + Payment Options)
-  const [orderType, setOrderType] = useState<'dine-in' | 'takeaway'>('dine-in');
+  const orderType: 'dine-in' | 'takeaway' = diningMode === 'table' ? 'dine-in' : 'takeaway';
   const [appliedOffer, setAppliedOffer] = useState<Offer | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [placing, setPlacing] = useState(false);
@@ -118,6 +117,13 @@ export function StorefrontView({
 
   const cur = settings.currencySymbol;
   const activeOffers = useMemo(() => offers.filter((o) => o.active), [offers]);
+
+  // Pay at Table is only valid when dining at a table
+  useEffect(() => {
+    if (diningMode === 'takeaway' && paymentMethod === 'table') {
+      setPaymentMethod('upi');
+    }
+  }, [diningMode, paymentMethod]);
 
   // Keep cart item prices & availability synced with live Firestore menu updates
   useEffect(() => {
@@ -164,14 +170,7 @@ export function StorefrontView({
     return Array.from(new Set([...fromDocs, ...fromItems])).filter(Boolean);
   }, [categories, menuItems]);
 
-  const activeTable = useMemo(() => {
-    return (
-      tables.find((t) => t.id === scannedTableId) ||
-      tables.find((t) => t.status === 'available') ||
-      tables[0] ||
-      null
-    );
-  }, [tables, scannedTableId]);
+  const activeTable = diningMode === 'table' ? lockedTable : null;
 
   const filteredMenu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -413,34 +412,36 @@ export function StorefrontView({
         </div>
       )}
 
-      {/* Top Table / Guest Bar */}
+      {/* Locked Table / Pickup Mode + Guest Bar */}
       <section className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-full bg-orange-50 border border-orange-100 flex items-center justify-center shrink-0">
-            <QrCode className="w-5 h-5 text-[#FF5A1F]" />
+            {diningMode === 'table' ? (
+              <QrCode className="w-5 h-5 text-[#FF5A1F]" />
+            ) : (
+              <Store className="w-5 h-5 text-[#FF5A1F]" />
+            )}
           </div>
           <div className="min-w-0">
             <p className="text-[11px] text-zinc-500 leading-none mb-1">
-              {scannedTableId ? 'Table Scanned' : 'Dining Table'}
+              {diningMode === 'table' ? 'Table Order Only' : 'Pickup / Takeaway'}
             </p>
-            <div className="relative inline-flex items-center">
-              <MapPin className="w-3.5 h-3.5 text-[#FF5A1F] mr-1 shrink-0" />
-              <select
-                aria-label="Select dining table"
-                value={activeTable?.id || ''}
-                onChange={(e) => {
-                  setScannedTableId(e.target.value);
-                  setOrderType('dine-in');
-                }}
-                className="appearance-none bg-transparent pr-5 text-sm font-semibold text-zinc-950 focus:outline-none cursor-pointer truncate max-w-[180px] sm:max-w-xs"
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="inline-flex items-center gap-1 min-w-0">
+                <MapPin className="w-3.5 h-3.5 text-[#FF5A1F] shrink-0" />
+                <span className="text-sm font-semibold text-zinc-950 truncate">
+                  {diningMode === 'table' && lockedTable
+                    ? `Table ${lockedTable.tableNumber} · ${lockedTable.zone}`
+                    : 'Counter Pickup'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onChangeDiningMode}
+                className="text-[11px] font-semibold text-[#FF5A1F] hover:underline shrink-0 cursor-pointer"
               >
-                {tables.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.tableNumber} · {t.zone}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-[#FF5A1F] -ml-4 pointer-events-none" />
+                Switch
+              </button>
             </div>
           </div>
         </div>
@@ -1153,39 +1154,37 @@ export function StorefrontView({
                     })}
                   </div>
 
-                  {/* Order Type Card */}
+                  {/* Locked Order Type Card */}
                   <div className="space-y-2">
                     <p className="text-sm font-bold text-zinc-950">Order Type</p>
                     <div className="p-3.5 border border-zinc-200/80 rounded-2xl flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 rounded-full bg-[#F5F5F7] flex items-center justify-center shrink-0">
                           {orderType === 'dine-in' ? (
-                            <Utensils className="w-4 h-4 text-zinc-800" />
+                            <Utensils className="w-4 h-4 text-[#FF5A1F]" />
                           ) : (
-                            <Store className="w-4 h-4 text-zinc-800" />
+                            <Store className="w-4 h-4 text-[#FF5A1F]" />
                           )}
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-zinc-950">
-                            {orderType === 'dine-in' ? 'Dine-In' : 'Takeaway'}
+                            {orderType === 'dine-in' ? 'Dine-In (This Table Only)' : 'Pickup / Takeaway'}
                           </p>
                           <p className="text-[11px] text-zinc-500 truncate">
                             {orderType === 'dine-in'
                               ? activeTable
                                 ? `Table ${activeTable.tableNumber} · ${activeTable.zone}`
-                                : 'Select table'
+                                : 'No table active'
                               : 'Pickup at Front Counter'}
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          setOrderType((prev) => (prev === 'dine-in' ? 'takeaway' : 'dine-in'))
-                        }
+                        onClick={onChangeDiningMode}
                         className="px-3 py-1.5 rounded-full border border-zinc-200 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer shrink-0"
                       >
-                        CHANGE
+                        SWITCH
                       </button>
                     </div>
                   </div>
@@ -1238,12 +1237,16 @@ export function StorefrontView({
                           sub: 'Instant UPI link mapped with Order ID',
                           icon: QrCode,
                         },
-                        {
-                          id: 'table' as PaymentMethod,
-                          label: 'Pay at Table',
-                          sub: 'Settle bill with your server',
-                          icon: Utensils,
-                        },
+                        ...(diningMode === 'table'
+                          ? [
+                              {
+                                id: 'table' as PaymentMethod,
+                                label: 'Pay at Table',
+                                sub: 'Settle bill with your server',
+                                icon: Utensils,
+                              },
+                            ]
+                          : []),
                         {
                           id: 'counter' as PaymentMethod,
                           label: 'Pay at Counter',

@@ -1298,6 +1298,9 @@ export function OwnerDashboardView({
                     <p className="text-[11px] font-medium text-zinc-600">
                       Scan to order at Table {table.tableNumber}
                     </p>
+                    <p className="text-[11px] font-mono font-bold text-[#FF5A1F] bg-orange-50 px-2.5 py-0.5 rounded-full">
+                      Table Code: {table.tableNumber}
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
