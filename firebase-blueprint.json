@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "RestaurantSettings": {
+      "title": "RestaurantSettings",
+      "description": "Public restaurant identity, contact details, tax configuration, and UPI payment settings.",
+      "type": "object",
+      "properties": {
+        "restaurantName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "upiPayeeName": { "type": "string", "maxLength": 100 },
+        "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 6 },
+        "taxRatePercent": { "type": "number" },
+        "serviceChargePercent": { "type": "number" },
+        "openingHours": { "type": "string", "maxLength": 120 },
+        "receiptFooter": { "type": "string", "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "restaurantName",
+        "address",
+        "phone",
+        "currencySymbol",
+        "taxRatePercent",
+        "serviceChargePercent",
+        "updatedAt"
+      ]
+    },
+    "MenuCategoryDoc": {
+      "title": "MenuCategoryDoc",
+      "description": "Dynamic menu category created by restaurant owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "A culinary dish or beverage offered on the restaurant menu with optional customizations.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "price": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "available": { "type": "boolean" },
+        "isVeg": { "type": "boolean" },
+        "isChefSpecial": { "type": "boolean" },
+        "prepTimeMinutes": { "type": "number" },
+        "imageKey": { "type": "string", "maxLength": 250000 },
+        "tags": { "type": "array" },
+        "customizations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "description",
+        "category",
+        "price",
+        "discountPercent",
+        "available",
+        "isVeg",
+        "isChefSpecial",
+        "prepTimeMinutes",
+        "imageKey",
+        "tags",
+        "customizations",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Offer": {
+      "title": "Offer",
+      "description": "Promotional discount code or seasonal dining offer.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 240 },
+        "discountType": { "type": "string", "enum": ["percent", "flat"] },
+        "discountValue": { "type": "number" },
+        "minOrderAmount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "title",
+        "description",
+        "discountType",
+        "discountValue",
+        "minOrderAmount",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiningTable": {
+      "title": "DiningTable",
+      "description": "Physical restaurant dining table and live occupancy state.",
+      "type": "object",
+      "properties": {
+        "tableNumber": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "zone": {
+          "type": "string",
+          "enum": ["Main Hall", "Patio", "Chef Counter", "Private Booth"]
+        },
+        "capacity": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["available", "occupied", "reserved", "cleaning"]
+        },
+        "currentOrderId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tableNumber", "zone", "capacity", "status", "currentOrderId", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer restaurant order, itemized bill, kitchen lifecycle status, and payment record.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestToken": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerEmail": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "orderType": { "type": "string", "enum": ["dine-in", "takeaway"] },
+        "tableId": { "type": "string", "maxLength": 128 },
+        "tableNumber": { "type": "string", "maxLength": 24 },
+        "items": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "offerCode": { "type": "string", "maxLength": 32 },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "serviceChargeAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["placed", "preparing", "ready", "served", "completed", "cancelled"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi", "card", "counter", "table"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["pending", "awaiting_verification", "paid"]
+        },
+        "paymentRef": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber",
+        "customerId",
+        "guestToken",
+        "customerName",
+        "customerEmail",
+        "customerPhone",
+        "orderType",
+        "tableId",
+        "tableNumber",
+        "items",
+        "notes",
+        "offerCode",
+        "subtotal",
+        "discountAmount",
+        "taxAmount",
+        "serviceChargeAmount",
+        "totalAmount",
+        "status",
+        "paymentMethod",
+        "paymentStatus",
+        "paymentRef",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Restaurant staff account authorized to view and update kitchen orders and tables.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["Manager", "Chef", "Server", "Cashier"]
+        },
+        "phone": { "type": "string", "maxLength": 40 },
+        "shift": { "type": "string", "maxLength": 60 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "phone", "shift", "active", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Owner/administrator access record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/RestaurantSettings" },
+      "description": "Global restaurant configuration and UPI payment details."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/MenuCategoryDoc" },
+      "description": "Menu categories managed by owner."
+    },
+    "/menuItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Restaurant dishes, customizations, and beverages catalog."
+    },
+    "/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/Offer" },
+      "description": "Promotional discount codes and offers."
+    },
+    "/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/DiningTable" },
+      "description": "Dining room tables and occupancy status."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders, live statuses, billing totals, and payment state."
+    },
+    "/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Staff roster keyed by normalized email key."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Owner/admin privilege documents."
+    }
+  }
+}
