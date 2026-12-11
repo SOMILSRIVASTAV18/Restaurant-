@@ -154,10 +154,16 @@ export function CustomerOrdersView({
                         <button
                           type="button"
                           onClick={() => onOpenPayment(order)}
-                          className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer"
+                          className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-full cursor-pointer ${
+                            order.paymentStatus === 'awaiting_verification'
+                              ? 'text-zinc-800 bg-orange-50 border border-orange-200 hover:bg-orange-100'
+                              : 'text-white bg-[#FF5A1F] hover:bg-[#E84D14]'
+                          }`}
                         >
                           <CreditCard className="w-3.5 h-3.5" />
-                          Pay
+                          {order.paymentStatus === 'awaiting_verification'
+                            ? 'UPI Submitted · Change'
+                            : 'Pay'}
                         </button>
                       )}
                       <button
@@ -176,6 +182,8 @@ export function CustomerOrdersView({
                             setCancellingId(order.id);
                             try {
                               await cancelOrderByCustomer(order.id);
+                            } catch {
+                              // Order might have just moved to preparing
                             } finally {
                               setCancellingId(null);
                             }
@@ -183,7 +191,7 @@ export function CustomerOrdersView({
                           className="min-h-[40px] inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-full cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" />
-                          Cancel
+                          {cancellingId === order.id ? 'Cancelling...' : 'Cancel'}
                         </button>
                       )}
                     </div>

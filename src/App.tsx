@@ -232,13 +232,22 @@ function RestaurantWorkspace() {
 
           <div className="flex items-center gap-2 shrink-0">
             {isOwner && (
-              <button
-                type="button"
-                onClick={() => setView(activeView === 'owner' ? 'storefront' : 'owner')}
-                className="md:hidden min-h-[36px] px-3 text-xs font-semibold rounded-full bg-[#F5F5F7] text-zinc-800 whitespace-nowrap"
-              >
-                {activeView === 'owner' ? 'Menu' : 'Owner'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setView(activeView === 'owner' ? 'storefront' : 'owner')}
+                  className="md:hidden min-h-[36px] px-3 text-xs font-semibold rounded-full bg-[#F5F5F7] text-zinc-800 whitespace-nowrap cursor-pointer"
+                >
+                  {activeView === 'owner' ? 'Menu' : 'Owner'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView(activeView === 'settings' ? 'storefront' : 'settings')}
+                  className="md:hidden min-h-[36px] px-3 text-xs font-semibold rounded-full bg-[#F5F5F7] text-zinc-800 whitespace-nowrap cursor-pointer"
+                >
+                  {activeView === 'settings' ? 'Done' : 'Settings'}
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -386,14 +395,19 @@ function RestaurantWorkspace() {
             setView('storefront');
             setCartOpen(true);
           }}
-          className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+          className={`relative flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
             cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
           }`}
         >
-          <ShoppingBag className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">
-            Cart{cartCount > 0 ? ` (${cartCount})` : ''}
-          </span>
+          <div className="relative">
+            <ShoppingBag className="w-5 h-5" />
+            {cartCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5A1F] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                {cartCount}
+              </span>
+            )}
+          </div>
+          <span className="text-[10px] font-semibold">Cart</span>
         </button>
 
         {isStaff ? (

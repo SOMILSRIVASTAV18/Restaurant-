@@ -373,8 +373,13 @@ export async function saveMenuItem(
       group: clampStr(c.group || 'Add-on', 32),
     }));
 
+  const cleanName = clampStr(item.name, FIELD_LIMITS.itemNameMax);
+  if (!cleanName) {
+    throw new Error('Dish name is required.');
+  }
+
   const payload = {
-    name: clampStr(item.name, FIELD_LIMITS.itemNameMax),
+    name: cleanName,
     description: clampStr(item.description, FIELD_LIMITS.itemDescMax),
     category: clampStr(item.category, FIELD_LIMITS.categoryNameMax) || 'Mains',
     price: Math.max(0, Math.min(100000, Number(item.price) || 0)),

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -105,7 +105,7 @@ export function StorefrontView({
   const [detailQty, setDetailQty] = useState(1);
   const [selectedCustoms, setSelectedCustoms] = useState<MenuCustomization[]>([]);
 
-  // Remove confirmation sheet (matching attached image_d752fffe)
+  // Remove confirmation sheet inside Cart (matching attached image_d752fffe)
   const [confirmRemoveItem, setConfirmRemoveItem] = useState<CartItem | null>(null);
 
   // Checkout states (Cart ONLY shows Order Details + Payment Options)
@@ -118,6 +118,45 @@ export function StorefrontView({
 
   const cur = settings.currencySymbol;
   const activeOffers = useMemo(() => offers.filter((o) => o.active), [offers]);
+
+  // Keep cart item prices & availability synced with live Firestore menu updates
+  useEffect(() => {
+    setCart((prev) => {
+      if (prev.length === 0) return prev;
+      const byId = new Map(menuItems.map((m) => [m.id, m]));
+      let changed = false;
+      const next = prev.map((entry) => {
+        const latest = byId.get(entry.menuItem.id);
+        if (!latest) return entry;
+        if (
+          latest.available !== entry.menuItem.available ||
+          latest.price !== entry.menuItem.price ||
+          latest.discountPercent !== entry.menuItem.discountPercent ||
+          latest.name !== entry.menuItem.name
+        ) {
+          changed = true;
+          return { ...entry, menuItem: latest };
+        }
+        return entry;
+      });
+      return changed ? next : prev;
+    });
+  }, [menuItems, setCart]);
+
+  // Keep appliedOffer synced if paused/deleted
+  useEffect(() => {
+    if (!appliedOffer) return;
+    const latest = activeOffers.find((o) => o.id === appliedOffer.id) || null;
+    if (!latest) {
+      setAppliedOffer(null);
+    } else if (
+      latest.discountValue !== appliedOffer.discountValue ||
+      latest.minOrderAmount !== appliedOffer.minOrderAmount ||
+      latest.discountType !== appliedOffer.discountType
+    ) {
+      setAppliedOffer(latest);
+    }
+  }, [activeOffers, appliedOffer]);
 
   const categoryNames = useMemo(() => {
     const fromDocs = categories.map((c) => c.name);
@@ -142,13 +181,27 @@ export function StorefrontView({
       if (
         q &&
         !item.name.toLowerCase().includes(q) &&
-        !item.description.toLowerCase().includes(q)
+        !item.description.toLowerCase().includes(q) &&
+        !item.category.toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
   }, [menuItems, selectedCategory, vegOnly, searchQuery]);
+
+  // Group customizations cleanly in Dish Detail modal
+  const groupedDetailCustomizations = useMemo(() => {
+    if (!detailItem || !detailItem.customizations?.length) return [];
+    const groups = new Map<string, MenuCustomization[]>();
+    for (const opt of detailItem.customizations) {
+      const gName = opt.group?.trim() || 'Options';
+      const arr = groups.get(gName) || [];
+      arr.push(opt);
+      groups.set(gName, arr);
+    }
+    return Array.from(groups.entries());
+  }, [detailItem]);
 
   const getCartQuantityForDish = (menuItemId: string) =>
     cart
@@ -204,8 +257,8 @@ export function StorefrontView({
     }
   };
 
-  const updateCartKeyQty = (entry: CartItem, delta: number) => {
-    if (delta < 0 && entry.quantity <= 1) {
+  const updateCartKeyQty = (entry: CartItem, delta: number, askConfirmOnZero = true) => {
+    if (delta < 0 && entry.quantity <= 1 && askConfirmOnZero) {
       setConfirmRemoveItem(entry);
       return;
     }
@@ -221,7 +274,7 @@ export function StorefrontView({
   const decrementSimpleDish = (menuItemId: string) => {
     const match = cart.find((c) => c.menuItem.id === menuItemId);
     if (match) {
-      updateCartKeyQty(match, -1);
+      updateCartKeyQty(match, -1, false);
     }
   };
 
@@ -230,9 +283,19 @@ export function StorefrontView({
     [cart, appliedOffer, settings]
   );
 
+  const hasUnavailableInCart = useMemo(
+    () => cart.some((c) => !c.menuItem.available),
+    [cart]
+  );
+
   const handlePlaceOrder = async () => {
     setCheckoutError('');
     if (cart.length === 0) return;
+
+    if (hasUnavailableInCart) {
+      setCheckoutError('Please remove unavailable items from your cart before ordering.');
+      return;
+    }
 
     const chosenTable = orderType === 'dine-in' ? activeTable : null;
     if (orderType === 'dine-in' && !chosenTable) {
@@ -267,6 +330,9 @@ export function StorefrontView({
         };
       });
 
+      const effectiveOfferCode =
+        appliedOffer && bill.discountAmount > 0 ? appliedOffer.code : '';
+
       const payload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'> = {
         orderNumber,
         customerId,
@@ -279,7 +345,7 @@ export function StorefrontView({
         tableNumber: chosenTable ? chosenTable.tableNumber : '',
         items: orderItems,
         notes: '',
-        offerCode: appliedOffer ? appliedOffer.code : '',
+        offerCode: effectiveOfferCode,
         subtotal: bill.subtotal,
         discountAmount: bill.discountAmount,
         taxAmount: bill.taxAmount,
@@ -347,7 +413,7 @@ export function StorefrontView({
         </div>
       )}
 
-      {/* Top Table / Guest Bar (Matches attached Home UI top header) */}
+      {/* Top Table / Guest Bar */}
       <section className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-full bg-orange-50 border border-orange-100 flex items-center justify-center shrink-0">
@@ -362,7 +428,10 @@ export function StorefrontView({
               <select
                 aria-label="Select dining table"
                 value={activeTable?.id || ''}
-                onChange={(e) => setScannedTableId(e.target.value)}
+                onChange={(e) => {
+                  setScannedTableId(e.target.value);
+                  setOrderType('dine-in');
+                }}
                 className="appearance-none bg-transparent pr-5 text-sm font-semibold text-zinc-950 focus:outline-none cursor-pointer truncate max-w-[180px] sm:max-w-xs"
               >
                 {tables.map((t) => (
@@ -382,13 +451,13 @@ export function StorefrontView({
           className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#F5F5F7] hover:bg-zinc-200/70 text-zinc-900 text-xs font-medium transition-colors shrink-0 cursor-pointer"
         >
           <User className="w-4 h-4 text-[#FF5A1F]" />
-          <span className="truncate max-w-[96px]">
-            {guestName.trim() ? guestName.trim() : 'Guest Info'}
+          <span className="truncate max-w-[110px]">
+            {guestName.trim() ? guestName.trim() : 'Your Name'}
           </span>
         </button>
       </section>
 
-      {/* Search Bar + Orange Filter Button (Matches attached Home UI) */}
+      {/* Search Bar + Orange Filter Button */}
       <section className="flex items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -397,8 +466,18 @@ export function StorefrontView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search Dish..."
-            className="w-full h-12 pl-11 pr-4 text-sm bg-[#F5F5F7] border border-transparent focus:bg-white focus:border-[#FF5A1F] rounded-2xl focus:outline-none transition-colors"
+            className="w-full h-12 pl-11 pr-10 text-sm bg-[#F5F5F7] border border-transparent focus:bg-white focus:border-[#FF5A1F] rounded-2xl focus:outline-none transition-colors"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/60 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -412,7 +491,7 @@ export function StorefrontView({
           }`}
         >
           <SlidersHorizontal className="w-4 h-4" />
-          <span className="hidden sm:inline">{vegOnly ? 'Veg Only' : 'Filter'}</span>
+          <span>{vegOnly ? 'Veg Only' : 'Veg'}</span>
         </button>
       </section>
 
@@ -433,10 +512,17 @@ export function StorefrontView({
           </div>
 
           <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF5A1F] to-[#FF7843] text-white p-5 sm:p-6 flex items-center justify-between gap-4 shadow-sm">
-            <div className="space-y-2.5 z-10 min-w-0 max-w-[62%]">
-              <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-medium">
-                {currentOffer.code}
-              </span>
+            <div className="space-y-2 z-10 min-w-0 max-w-[64%]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-semibold">
+                  {currentOffer.code}
+                </span>
+                {currentOffer.minOrderAmount > 0 && (
+                  <span className="text-[11px] text-white/90 font-medium">
+                    Min {formatMoney(currentOffer.minOrderAmount, cur)}
+                  </span>
+                )}
+              </div>
               <h3 className="text-lg sm:text-xl font-bold leading-snug">
                 {currentOffer.title}
               </h3>
@@ -488,7 +574,7 @@ export function StorefrontView({
         </section>
       )}
 
-      {/* Explore Categories (Matches attached rounded pill category chips) */}
+      {/* Explore Categories */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-bold text-zinc-950">Explore Categories</h2>
@@ -532,7 +618,7 @@ export function StorefrontView({
         </div>
       </section>
 
-      {/* Popular / Menu Dishes Grid (Matches attached Popular Dishes card layout) */}
+      {/* Popular / Menu Dishes Grid */}
       <section id="menu-catalog" className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-bold text-zinc-950">
@@ -619,10 +705,15 @@ export function StorefrontView({
                       </h3>
                       <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
                         <Clock className="w-3 h-3 shrink-0" />
-                        <span className="tabular-nums">{item.prepTimeMinutes} min</span>
+                        <span className="tabular-nums">{item.prepTimeMinutes}m</span>
                         <span aria-hidden="true">·</span>
                         <span className="truncate">{item.category}</span>
                       </div>
+                      {hasCustomizations && (
+                        <p className="text-[10px] font-semibold text-[#FF5A1F]">
+                          Customizable ({item.customizations.length})
+                        </p>
+                      )}
                     </button>
 
                     <div className="flex items-center justify-between gap-2 pt-1">
@@ -680,7 +771,7 @@ export function StorefrontView({
         )}
       </section>
 
-      {/* Guest Info Modal (Styled after attached Profile screen image_e30b2ecf — NO login required) */}
+      {/* Guest Info Modal (NO login required) */}
       {showGuestModal && (
         <div
           className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
@@ -756,7 +847,7 @@ export function StorefrontView({
         </div>
       )}
 
-      {/* Dish Detail & Customization Sheet (Styled cleanly after image_4940ede2) */}
+      {/* Dish Detail & Customization Sheet */}
       {detailItem && (
         <div
           className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
@@ -844,47 +935,51 @@ export function StorefrontView({
                 </div>
               </div>
 
-              {/* Customizations / Options Chips (Matches Select Size / Add-Ons in image_4940ede2) */}
-              {detailItem.customizations && detailItem.customizations.length > 0 && (
-                <div className="space-y-2.5">
-                  <p className="text-sm font-bold text-zinc-950">Customize &amp; Add-Ons</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {detailItem.customizations.map((opt) => {
-                      const checked = selectedCustoms.some((s) => s.id === opt.id);
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            setSelectedCustoms((prev) =>
-                              checked ? prev.filter((s) => s.id !== opt.id) : [...prev, opt]
-                            )
-                          }
-                          className={`min-h-[52px] px-3 py-2 rounded-2xl text-left transition-colors cursor-pointer border ${
-                            checked
-                              ? 'bg-[#FF5A1F] border-[#FF5A1F] text-white'
-                              : 'bg-[#F5F5F7] border-transparent text-zinc-900 hover:bg-zinc-200/70'
-                          }`}
-                        >
-                          <p className="text-xs font-semibold truncate">{opt.name}</p>
-                          <p
-                            className={`text-[11px] font-mono tabular-nums mt-0.5 ${
-                              checked ? 'text-white/90' : 'text-zinc-500'
-                            }`}
-                          >
-                            {opt.priceDelta > 0
-                              ? `+${formatMoney(opt.priceDelta, cur)}`
-                              : 'Included'}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
+              {/* Customizations Grouped Cleanly */}
+              {groupedDetailCustomizations.length > 0 && (
+                <div className="space-y-3">
+                  {groupedDetailCustomizations.map(([groupName, options]) => (
+                    <div key={groupName} className="space-y-2">
+                      <p className="text-xs font-bold text-zinc-950">{groupName}</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {options.map((opt) => {
+                          const checked = selectedCustoms.some((s) => s.id === opt.id);
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setSelectedCustoms((prev) =>
+                                  checked ? prev.filter((s) => s.id !== opt.id) : [...prev, opt]
+                                )
+                              }
+                              className={`min-h-[50px] px-3 py-2 rounded-2xl text-left transition-colors cursor-pointer border ${
+                                checked
+                                  ? 'bg-[#FF5A1F] border-[#FF5A1F] text-white'
+                                  : 'bg-[#F5F5F7] border-transparent text-zinc-900 hover:bg-zinc-200/70'
+                              }`}
+                            >
+                              <p className="text-xs font-semibold truncate">{opt.name}</p>
+                              <p
+                                className={`text-[11px] font-mono tabular-nums mt-0.5 ${
+                                  checked ? 'text-white/90' : 'text-zinc-500'
+                                }`}
+                              >
+                                {opt.priceDelta > 0
+                                  ? `+${formatMoney(opt.priceDelta, cur)}`
+                                  : 'Included'}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* Bottom Action Bar (- qty + and Add item CTA) */}
+            {/* Bottom Action Bar */}
             <div className="p-4 border-t border-zinc-100 bg-white flex items-center gap-3">
               <div className="inline-flex items-center gap-2.5 shrink-0">
                 <button
@@ -929,7 +1024,7 @@ export function StorefrontView({
         </div>
       )}
 
-      {/* My Cart Drawer (Matches attached image_24d87a11 — ONLY Order Details & Payment Options) */}
+      {/* My Cart Drawer (ONLY Order Details & Payment Options) */}
       {cartOpen && (
         <div
           className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-xs flex items-end sm:items-stretch sm:justify-end"
@@ -961,20 +1056,30 @@ export function StorefrontView({
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
               {cart.length === 0 ? (
-                <div className="text-center py-14 space-y-2">
-                  <p className="text-sm font-semibold text-zinc-800">Your cart is empty</p>
+                <div className="text-center py-14 space-y-3">
+                  <p className="text-sm font-bold text-zinc-800">Your cart is empty</p>
                   <p className="text-xs text-zinc-500">Tap Add on any dish to begin your order.</p>
+                  <button
+                    type="button"
+                    onClick={() => setCartOpen(false)}
+                    className="min-h-[42px] px-5 py-2 rounded-full bg-[#FF5A1F] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Browse Menu
+                  </button>
                 </div>
               ) : (
                 <>
-                  {/* Item Cards matching image_24d87a11 */}
+                  {/* Item Cards */}
                   <div className="space-y-3">
                     {cart.map((entry) => {
                       const unit = getEffectivePrice(entry.menuItem, entry.selectedCustomizations);
+                      const unavailable = !entry.menuItem.available;
                       return (
                         <div
                           key={entry.cartKey}
-                          className="p-3.5 bg-white border border-zinc-200/80 rounded-2xl flex items-start gap-3.5"
+                          className={`p-3.5 bg-white border rounded-2xl flex items-start gap-3.5 ${
+                            unavailable ? 'border-red-300 bg-red-50/40' : 'border-zinc-200/80'
+                          }`}
                         >
                           <div className="w-20 h-20 rounded-xl bg-zinc-100 overflow-hidden shrink-0">
                             <DishVisual
@@ -988,7 +1093,10 @@ export function StorefrontView({
                             <p className="text-sm font-bold text-zinc-950 truncate">
                               {entry.menuItem.name}
                             </p>
-                            <p className="text-[11px] text-zinc-500">{entry.menuItem.category}</p>
+                            <p className="text-[11px] text-zinc-500">
+                              {entry.menuItem.category}
+                              {unavailable ? ' · Currently Unavailable' : ''}
+                            </p>
                             <p className="text-sm font-mono font-bold text-zinc-950 tabular-nums">
                               {formatMoney(unit * entry.quantity, cur)}
                             </p>
@@ -1007,25 +1115,37 @@ export function StorefrontView({
                             )}
 
                             <div className="flex items-center gap-2 pt-1.5">
-                              <button
-                                type="button"
-                                onClick={() => updateCartKeyQty(entry, -1)}
-                                className="w-7 h-7 rounded-full bg-[#F5F5F7] flex items-center justify-center text-zinc-800 cursor-pointer"
-                                aria-label="Decrease quantity"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="text-xs font-mono font-bold w-4 text-center tabular-nums">
-                                {entry.quantity}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => updateCartKeyQty(entry, 1)}
-                                className="w-7 h-7 rounded-full bg-[#FF5A1F] text-white flex items-center justify-center cursor-pointer"
-                                aria-label="Increase quantity"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
+                              {unavailable ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRemoveItem(entry)}
+                                  className="px-3 py-1 rounded-full bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Remove Item
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartKeyQty(entry, -1, true)}
+                                    className="w-7 h-7 rounded-full bg-[#F5F5F7] flex items-center justify-center text-zinc-800 cursor-pointer"
+                                    aria-label="Decrease quantity"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="text-xs font-mono font-bold w-4 text-center tabular-nums">
+                                    {entry.quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartKeyQty(entry, 1, true)}
+                                    className="w-7 h-7 rounded-full bg-[#FF5A1F] text-white flex items-center justify-center cursor-pointer"
+                                    aria-label="Increase quantity"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1033,7 +1153,7 @@ export function StorefrontView({
                     })}
                   </div>
 
-                  {/* Order Type Card matching image_24d87a11 */}
+                  {/* Order Type Card */}
                   <div className="space-y-2">
                     <p className="text-sm font-bold text-zinc-950">Order Type</p>
                     <div className="p-3.5 border border-zinc-200/80 rounded-2xl flex items-center justify-between gap-3">
@@ -1070,32 +1190,44 @@ export function StorefrontView({
                     </div>
                   </div>
 
-                  {/* Quick Offer Strip (only if active offers exist) */}
+                  {/* Quick Offer Strip */}
                   {activeOffers.length > 0 && (
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                      {activeOffers.map((offer) => {
-                        const eligible = bill.subtotal >= offer.minOrderAmount;
-                        const active = appliedOffer?.id === offer.id;
-                        return (
-                          <button
-                            key={offer.id}
-                            type="button"
-                            disabled={!eligible}
-                            onClick={() => setAppliedOffer(active ? null : offer)}
-                            className={`px-3.5 py-2 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
-                              active
-                                ? 'bg-[#FF5A1F] text-white border-[#FF5A1F]'
-                                : 'bg-[#F5F5F7] text-zinc-800 border-transparent'
-                            }`}
-                          >
-                            {active ? `Applied ${offer.code}` : `Apply ${offer.code}`}
-                          </button>
-                        );
-                      })}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                        {activeOffers.map((offer) => {
+                          const eligible = bill.subtotal >= offer.minOrderAmount;
+                          const active = appliedOffer?.id === offer.id;
+                          return (
+                            <button
+                              key={offer.id}
+                              type="button"
+                              disabled={!eligible && !active}
+                              onClick={() => setAppliedOffer(active ? null : offer)}
+                              className={`px-3.5 py-2 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                                active
+                                  ? 'bg-[#FF5A1F] text-white border-[#FF5A1F]'
+                                  : 'bg-[#F5F5F7] text-zinc-800 border-transparent'
+                              }`}
+                            >
+                              {active
+                                ? `Selected ${offer.code}`
+                                : eligible
+                                  ? `Apply ${offer.code}`
+                                  : `${offer.code} (Min ${formatMoney(offer.minOrderAmount, cur)})`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {appliedOffer && bill.subtotal < appliedOffer.minOrderAmount && (
+                        <p className="text-[11px] text-amber-700 font-medium">
+                          Add {formatMoney(appliedOffer.minOrderAmount - bill.subtotal, cur)} more
+                          to unlock {appliedOffer.code}.
+                        </p>
+                      )}
                     </div>
                   )}
 
-                  {/* Payment Options matching image_8af4e719 radio cards */}
+                  {/* Payment Options */}
                   <div className="space-y-2">
                     <p className="text-sm font-bold text-zinc-950">Payment Methods</p>
                     <div className="space-y-2">
@@ -1190,13 +1322,15 @@ export function StorefrontView({
               <div className="p-4 border-t border-zinc-100 bg-white">
                 <button
                   type="button"
-                  disabled={placing}
+                  disabled={placing || hasUnavailableInCart}
                   onClick={handlePlaceOrder}
                   className="w-full h-12 rounded-full bg-[#FF5A1F] hover:bg-[#E84D14] disabled:opacity-50 text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
                   {placing
                     ? 'Placing Order...'
-                    : `Place Order · ${formatMoney(bill.totalAmount, cur)}`}
+                    : hasUnavailableInCart
+                      ? 'Remove Unavailable Items'
+                      : `Place Order · ${formatMoney(bill.totalAmount, cur)}`}
                 </button>
               </div>
             )}
@@ -1204,7 +1338,7 @@ export function StorefrontView({
         </div>
       )}
 
-      {/* Remove from Cart Confirmation Bottom Sheet (Matches image_d752fffe) */}
+      {/* Remove from Cart Confirmation Bottom Sheet */}
       {confirmRemoveItem && (
         <div
           className="fixed inset-0 z-[60] bg-zinc-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"

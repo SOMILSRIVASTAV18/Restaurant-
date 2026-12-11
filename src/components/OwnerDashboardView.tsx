@@ -248,12 +248,19 @@ export function OwnerDashboardView({
     URL.revokeObjectURL(url);
   };
 
+  const ensureLiveCatalog = async () => {
+    if (isSamplePreview) {
+      await onPublishStarter();
+    }
+  };
+
   // Category Handlers
   const handleCreateCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!newCategoryName.trim()) return;
     try {
+      await ensureLiveCatalog();
       await saveCategory(newCategoryName.trim(), categories.length + 1);
       setNewCategoryName('');
       showToast(`Category "${newCategoryName.trim()}" created.`);
@@ -320,6 +327,20 @@ export function OwnerDashboardView({
     e.preventDefault();
     setError('');
     try {
+      await ensureLiveCatalog();
+      // Include any pending typed customization option automatically so users never lose unsaved typing
+      const finalCustomizations = newOptName.trim()
+        ? [
+            ...mCustomizations,
+            {
+              id: `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: newOptName.trim(),
+              priceDelta: Math.max(0, Number(newOptPrice) || 0),
+              group: newOptGroup.trim() || 'Add-ons',
+            },
+          ]
+        : mCustomizations;
+
       await saveMenuItem(
         {
           name: mName,
@@ -333,7 +354,7 @@ export function OwnerDashboardView({
           prepTimeMinutes: Number(mPrep),
           imageKey: mImageKey,
           tags: [mVeg ? 'Veg' : 'Non-Veg'],
-          customizations: mCustomizations,
+          customizations: finalCustomizations,
         },
         editingMenu?.id,
         editingMenu?.createdAt
@@ -358,10 +379,23 @@ export function OwnerDashboardView({
     setShowOfferForm(true);
   };
 
+  const openEditOfferForm = (offer: Offer) => {
+    setEditingOffer(offer);
+    setOCode(offer.code);
+    setOTitle(offer.title);
+    setODesc(offer.description);
+    setOType(offer.discountType);
+    setOVal(String(offer.discountValue));
+    setOMin(String(offer.minOrderAmount));
+    setOActive(offer.active);
+    setShowOfferForm(true);
+  };
+
   const submitOfferForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     try {
+      await ensureLiveCatalog();
       await saveOffer(
         {
           code: oCode,
@@ -376,7 +410,7 @@ export function OwnerDashboardView({
         editingOffer?.createdAt
       );
       setShowOfferForm(false);
-      showToast('Offer saved.');
+      showToast(editingOffer ? 'Offer updated.' : 'Offer saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save offer.');
     }
@@ -388,6 +422,7 @@ export function OwnerDashboardView({
     setError('');
     if (!tNumber.trim()) return;
     try {
+      await ensureLiveCatalog();
       await saveTable({
         tableNumber: tNumber.trim(),
         zone: tZone,
@@ -469,7 +504,7 @@ export function OwnerDashboardView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           {[
             { id: 'reports' as OwnerTab, label: 'Sales' },
             { id: 'menu' as OwnerTab, label: `Menu & Categories (${menuItems.length})` },
@@ -486,10 +521,10 @@ export function OwnerDashboardView({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 tab === item.id
-                  ? 'bg-zinc-900 text-white'
-                  : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+                  ? 'bg-[#FF5A1F] text-white'
+                  : 'bg-[#F5F5F7] text-zinc-700 hover:bg-zinc-200/70'
               }`}
             >
               {item.label}
@@ -499,14 +534,14 @@ export function OwnerDashboardView({
       </div>
 
       {isSamplePreview && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-xs text-amber-900">
-            Your database currently shows starter preview items. Publish them to edit and persist live.
+        <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs text-zinc-800">
+            Your database currently shows starter preview items. Publish them to save live changes or edit directly.
           </p>
           <button
             type="button"
             onClick={onPublishStarter}
-            className="min-h-[40px] px-4 py-2 text-xs font-semibold bg-amber-900 text-white rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[40px] px-5 py-2 text-xs font-semibold bg-[#FF5A1F] hover:bg-[#E84D14] text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer"
           >
             Publish Starter Data
           </button>
@@ -514,12 +549,12 @@ export function OwnerDashboardView({
       )}
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-xl px-4 py-2.5">
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-2xl px-4 py-2.5">
           {feedback}
         </div>
       )}
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-800 text-xs font-medium rounded-xl px-4 py-2.5">
+        <div className="bg-red-50 border border-red-200 text-red-800 text-xs font-medium rounded-2xl px-4 py-2.5">
           {error}
         </div>
       )}
@@ -542,7 +577,7 @@ export function OwnerDashboardView({
               {
                 label: 'Average Order Value',
                 value: formatMoney(analytics.avgOrder, cur),
-                sub: 'Includes tax & service',
+                sub: 'Tax-inclusive menu prices',
               },
               {
                 label: 'Active Kitchen Queue',
@@ -570,7 +605,7 @@ export function OwnerDashboardView({
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-xl cursor-pointer"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#F5F5F7] hover:bg-zinc-200 text-zinc-800 rounded-full cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Export CSV
@@ -590,7 +625,7 @@ export function OwnerDashboardView({
                         <span className="col-span-3 font-mono text-zinc-600">{d.day}</span>
                         <div className="col-span-6 h-3 bg-zinc-100 rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-emerald-700 rounded-full"
+                            className="h-full bg-[#FF5A1F] rounded-full"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -684,13 +719,22 @@ export function OwnerDashboardView({
                   <button
                     type="button"
                     onClick={() => openNewMenuForm(cat.name)}
-                    className="text-emerald-700 font-semibold hover:underline cursor-pointer"
+                    className="text-[#FF5A1F] font-semibold hover:underline cursor-pointer"
                   >
                     + Add Item
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteCategory(cat.id)}
+                    onClick={async () => {
+                      setError('');
+                      try {
+                        await ensureLiveCatalog();
+                        await deleteCategory(cat.id);
+                        showToast(`Category "${cat.name}" removed.`);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Unable to delete category.');
+                      }
+                    }}
                     className="text-zinc-400 hover:text-red-700 cursor-pointer"
                     title="Delete category"
                   >
@@ -706,219 +750,255 @@ export function OwnerDashboardView({
             <button
               type="button"
               onClick={() => openNewMenuForm()}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Add Dish
             </button>
           </div>
 
-          {/* Add/Edit Dish & Customization Form */}
+          {/* Add/Edit Dish & Customization Modal (Immediately visible on mobile & desktop) */}
           {showMenuForm && (
-            <form
-              onSubmit={submitMenuForm}
-              className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-5"
+            <div
+              className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label={editingMenu ? `Edit ${editingMenu.name}` : 'New Menu Item'}
             >
-              <h3 className="text-sm font-semibold text-zinc-950">
-                {editingMenu ? `Edit Dish · ${editingMenu.name}` : 'New Menu Item'}
-              </h3>
+              <form
+                onSubmit={submitMenuForm}
+                className="bg-white border border-zinc-200 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-5 w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto"
+              >
+                <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+                  <h3 className="text-base font-bold text-zinc-950">
+                    {editingMenu ? `Edit Dish · ${editingMenu.name}` : 'New Menu Item'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowMenuForm(false)}
+                    className="px-3 py-1.5 rounded-full bg-[#F5F5F7] text-xs font-semibold text-zinc-700 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Dish Name</label>
+                    <input
+                      required
+                      type="text"
+                      value={mName}
+                      onChange={(e) => setMName(e.target.value)}
+                      maxLength={100}
+                      className="w-full min-h-[42px] px-3 text-sm border border-zinc-300 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Category</label>
+                    <select
+                      value={mCat}
+                      onChange={(e) => setMCat(e.target.value)}
+                      className="w-full min-h-[42px] px-3 text-sm border border-zinc-300 rounded-xl bg-white"
+                    >
+                      {allCategoryNames.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <DishImageUploader
+                  imageKey={mImageKey}
+                  dishName={mName}
+                  category={mCat}
+                  onChange={setMImageKey}
+                />
+
                 <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Dish Name</label>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">Description</label>
                   <input
                     required
                     type="text"
-                    value={mName}
-                    onChange={(e) => setMName(e.target.value)}
-                    maxLength={100}
+                    value={mDesc}
+                    onChange={(e) => setMDesc(e.target.value)}
+                    maxLength={400}
                     className="w-full min-h-[42px] px-3 text-sm border border-zinc-300 rounded-xl"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Category</label>
-                  <select
-                    value={mCat}
-                    onChange={(e) => setMCat(e.target.value)}
-                    className="w-full min-h-[42px] px-3 text-sm border border-zinc-300 rounded-xl bg-white"
-                  >
-                    {allCategoryNames.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
 
-              <DishImageUploader
-                imageKey={mImageKey}
-                dishName={mName}
-                category={mCat}
-                onChange={setMImageKey}
-              />
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">Description</label>
-                <input
-                  required
-                  type="text"
-                  value={mDesc}
-                  onChange={(e) => setMDesc(e.target.value)}
-                  maxLength={400}
-                  className="w-full min-h-[42px] px-3 text-sm border border-zinc-300 rounded-xl"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Base Price ({cur})
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={mPrice}
-                    onChange={(e) => setMPrice(e.target.value)}
-                    className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Discount (%)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="90"
-                    value={mDiscount}
-                    onChange={(e) => setMDiscount(e.target.value)}
-                    className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Prep Time (min)
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="240"
-                    value={mPrep}
-                    onChange={(e) => setMPrep(e.target.value)}
-                    className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl"
-                  />
-                </div>
-                <div className="flex flex-col justify-end gap-2 text-xs">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={mVeg} onChange={(e) => setMVeg(e.target.checked)} />
-                    Vegetarian
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Base Price ({cur})
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={mSpecial}
-                      onChange={(e) => setMSpecial(e.target.checked)}
+                      required
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={mPrice}
+                      onChange={(e) => setMPrice(e.target.value)}
+                      className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl"
                     />
-                    Chef Special
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={mAvailable}
-                      onChange={(e) => setMAvailable(e.target.checked)}
-                    />
-                    Available Now
-                  </label>
-                </div>
-              </div>
-
-              {/* Dish Customizations Builder */}
-              <div className="border-t border-zinc-200 pt-4 space-y-3">
-                <div>
-                  <h4 className="text-xs font-semibold text-zinc-900">
-                    Customization Options (Add-ons, Spice Level, Crust, Portions)
-                  </h4>
-                  <p className="text-[11px] text-zinc-500">
-                    Customers can select these options before adding the dish to their cart.
-                  </p>
-                </div>
-
-                {mCustomizations.length > 0 && (
-                  <div className="space-y-1.5">
-                    {mCustomizations.map((opt) => (
-                      <div
-                        key={opt.id}
-                        className="flex items-center justify-between gap-3 px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs"
-                      >
-                        <div>
-                          <span className="font-medium text-zinc-900">{opt.name}</span>
-                          {opt.group && <span className="text-zinc-500"> · {opt.group}</span>}
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono font-semibold text-emerald-700">
-                            {opt.priceDelta > 0 ? `+${formatMoney(opt.priceDelta, cur)}` : 'Free'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMCustomizations((prev) => prev.filter((c) => c.id !== opt.id))
-                            }
-                            className="text-zinc-400 hover:text-red-700 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
                   </div>
-                )}
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Discount (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="90"
+                      value={mDiscount}
+                      onChange={(e) => setMDiscount(e.target.value)}
+                      className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Prep Time (min)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="240"
+                      value={mPrep}
+                      onChange={(e) => setMPrep(e.target.value)}
+                      className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl"
+                    />
+                  </div>
+                  <div className="flex flex-col justify-end gap-2 text-xs">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={mVeg} onChange={(e) => setMVeg(e.target.checked)} />
+                      Vegetarian
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={mSpecial}
+                        onChange={(e) => setMSpecial(e.target.checked)}
+                      />
+                      Chef Special
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={mAvailable}
+                        onChange={(e) => setMAvailable(e.target.checked)}
+                      />
+                      Available Now
+                    </label>
+                  </div>
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-                  <input
-                    type="text"
-                    value={newOptName}
-                    onChange={(e) => setNewOptName(e.target.value)}
-                    placeholder="Option (e.g. Extra Cheese)"
-                    maxLength={60}
-                    className="sm:col-span-2 min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    value={newOptPrice}
-                    onChange={(e) => setNewOptPrice(e.target.value)}
-                    placeholder={`Extra (${cur})`}
-                    className="min-h-[40px] px-3 text-xs font-mono border border-zinc-300 rounded-xl"
-                  />
+                {/* Dish Customizations Builder */}
+                <div className="border-t border-zinc-200 pt-4 space-y-3">
+                  <div>
+                    <h4 className="text-xs font-semibold text-zinc-900">
+                      Customization Options (Add-ons, Spice Level, Crust, Portions)
+                    </h4>
+                    <p className="text-[11px] text-zinc-500">
+                      Customers can select these options before adding the dish to their cart.
+                    </p>
+                  </div>
+
+                  {mCustomizations.length > 0 && (
+                    <div className="space-y-1.5">
+                      {mCustomizations.map((opt) => (
+                        <div
+                          key={opt.id}
+                          className="flex items-center justify-between gap-3 px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs"
+                        >
+                          <div>
+                            <span className="font-medium text-zinc-900">{opt.name}</span>
+                            {opt.group && <span className="text-zinc-500"> · {opt.group}</span>}
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="font-mono font-semibold text-[#FF5A1F]">
+                              {opt.priceDelta > 0 ? `+${formatMoney(opt.priceDelta, cur)}` : 'Free'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMCustomizations((prev) => prev.filter((c) => c.id !== opt.id))
+                              }
+                              className="text-zinc-400 hover:text-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    <input
+                      type="text"
+                      value={newOptName}
+                      onChange={(e) => setNewOptName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addCustomizationOption();
+                        }
+                      }}
+                      placeholder="Option (e.g. Extra Cheese)"
+                      maxLength={60}
+                      className="sm:col-span-5 min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl"
+                    />
+                    <input
+                      type="text"
+                      value={newOptGroup}
+                      onChange={(e) => setNewOptGroup(e.target.value)}
+                      placeholder="Group (e.g. Add-ons)"
+                      maxLength={32}
+                      className="sm:col-span-3 min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={newOptPrice}
+                      onChange={(e) => setNewOptPrice(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addCustomizationOption();
+                        }
+                      }}
+                      placeholder={`+${cur}`}
+                      className="sm:col-span-2 min-h-[40px] px-3 text-xs font-mono border border-zinc-300 rounded-xl"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomizationOption}
+                      className="sm:col-span-2 min-h-[40px] px-3 py-2 text-xs font-semibold bg-[#F5F5F7] hover:bg-zinc-200 text-zinc-900 rounded-xl cursor-pointer whitespace-nowrap"
+                    >
+                      + Option
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
                   <button
                     type="button"
-                    onClick={addCustomizationOption}
-                    className="min-h-[40px] px-3 py-2 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-900 rounded-xl cursor-pointer"
+                    onClick={() => setShowMenuForm(false)}
+                    className="min-h-[44px] px-4 py-2 text-xs font-semibold text-zinc-600 rounded-full hover:bg-zinc-100 cursor-pointer"
                   >
-                    + Add Option
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-6 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer"
+                  >
+                    Save Dish
                   </button>
                 </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowMenuForm(false)}
-                  className="min-h-[44px] px-4 py-2 text-xs font-medium text-zinc-600 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[44px] px-5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl cursor-pointer"
-                >
-                  Save Dish
-                </button>
-              </div>
-            </form>
+              </form>
+            </div>
           )}
 
           {/* Items Grouped by Category */}
@@ -935,7 +1015,7 @@ export function OwnerDashboardView({
                     <button
                       type="button"
                       onClick={() => openNewMenuForm(catName)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-[#FF5A1F] bg-orange-50 hover:bg-orange-100 rounded-full cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add to {catName}
@@ -974,7 +1054,7 @@ export function OwnerDashboardView({
                             <button
                               type="button"
                               onClick={() => openEditMenuForm(item)}
-                              className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 rounded-lg cursor-pointer"
+                              className="min-h-[38px] inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold bg-[#F5F5F7] hover:bg-zinc-200 rounded-full cursor-pointer"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               Edit / Customizations
@@ -982,10 +1062,16 @@ export function OwnerDashboardView({
                             <button
                               type="button"
                               onClick={async () => {
-                                await deleteMenuItem(item.id);
-                                showToast('Dish deleted.');
+                                setError('');
+                                try {
+                                  await ensureLiveCatalog();
+                                  await deleteMenuItem(item.id);
+                                  showToast('Dish deleted.');
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : 'Unable to delete dish.');
+                                }
                               }}
-                              className="min-h-[38px] p-2 text-zinc-500 hover:text-red-700 rounded-lg hover:bg-red-50 cursor-pointer"
+                              className="min-h-[38px] p-2 text-zinc-500 hover:text-red-700 rounded-full hover:bg-red-50 cursor-pointer"
                               title="Delete dish"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1056,18 +1142,22 @@ export function OwnerDashboardView({
                 <button
                   type="button"
                   onClick={async () => {
-                    if (isSamplePreview) {
-                      setError('Publish starter data first to toggle item availability in Firestore.');
-                      return;
+                    setError('');
+                    try {
+                      await ensureLiveCatalog();
+                      await toggleMenuItemAvailability(item);
+                      showToast(
+                        `${item.name} marked ${!item.available ? 'Available' : 'Unavailable'}.`
+                      );
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : 'Unable to update availability.'
+                      );
                     }
-                    await toggleMenuItemAvailability(item);
-                    showToast(
-                      `${item.name} marked ${!item.available ? 'Available' : 'Unavailable'}.`
-                    );
                   }}
-                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold rounded-full border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     item.available
-                      ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
+                      ? 'bg-[#22A447] text-white border-[#22A447] hover:bg-emerald-700'
                       : 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100'
                   }`}
                 >
@@ -1144,7 +1234,7 @@ export function OwnerDashboardView({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
-                        <QrCode className="w-4 h-4 text-emerald-700" />
+                        <QrCode className="w-4 h-4 text-[#FF5A1F]" />
                         <p className="font-mono font-bold text-base text-zinc-950">
                           Table {table.tableNumber}
                         </p>
@@ -1156,9 +1246,18 @@ export function OwnerDashboardView({
                     <div className="flex items-center gap-1.5">
                       <select
                         value={table.status}
-                        onChange={(e) =>
-                          updateTableStatus(table.id, e.target.value as TableStatus, '')
-                        }
+                        onChange={async (e) => {
+                          setError('');
+                          try {
+                            await ensureLiveCatalog();
+                            await updateTableStatus(table.id, e.target.value as TableStatus, '');
+                            showToast(`Table ${table.tableNumber} updated.`);
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to update table status.'
+                            );
+                          }
+                        }}
                         className="px-2 py-1 text-xs border border-zinc-300 rounded-lg bg-white"
                       >
                         <option value="available">Available</option>
@@ -1168,7 +1267,16 @@ export function OwnerDashboardView({
                       </select>
                       <button
                         type="button"
-                        onClick={() => deleteTable(table.id)}
+                        onClick={async () => {
+                          setError('');
+                          try {
+                            await ensureLiveCatalog();
+                            await deleteTable(table.id);
+                            showToast(`Table ${table.tableNumber} deleted.`);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Unable to delete table.');
+                          }
+                        }}
                         className="p-1.5 text-zinc-400 hover:text-red-700 cursor-pointer"
                         title="Delete table"
                       >
@@ -1200,22 +1308,22 @@ export function OwnerDashboardView({
                         setCopiedTableId(table.id);
                         setTimeout(() => setCopiedTableId(null), 1800);
                       }}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 rounded-full cursor-pointer"
                     >
-                      {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                      {isCopied ? <Check className="w-3.5 h-3.5 text-[#22A447]" /> : <Copy className="w-3.5 h-3.5" />}
                       {isCopied ? 'Copied' : 'Link'}
                     </button>
                     <button
                       type="button"
                       onClick={() => downloadTableQrSvg(table)}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 rounded-full cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       QR SVG
                     </button>
                     <a
                       href={tableUrl}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       Test
@@ -1331,9 +1439,9 @@ export function OwnerDashboardView({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl cursor-pointer"
+                  className="min-h-[40px] px-5 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer"
                 >
-                  Save Offer
+                  {editingOffer ? 'Update Offer' : 'Save Offer'}
                 </button>
               </div>
             </form>
@@ -1347,7 +1455,7 @@ export function OwnerDashboardView({
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs">
-                    <span className="font-mono font-bold text-emerald-700">{offer.code}</span>
+                    <span className="font-mono font-bold text-[#FF5A1F]">{offer.code}</span>
                     <span aria-hidden="true">·</span>
                     <span className="text-zinc-500">
                       {offer.discountType === 'percent'
@@ -1360,13 +1468,22 @@ export function OwnerDashboardView({
                   <p className="text-xs text-zinc-600">{offer.description}</p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => toggleOfferActive(offer)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+                    onClick={async () => {
+                      setError('');
+                      try {
+                        await ensureLiveCatalog();
+                        await toggleOfferActive(offer);
+                        showToast(`Offer ${offer.code} ${!offer.active ? 'activated' : 'paused'}.`);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Unable to update offer.');
+                      }
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
                       offer.active
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        ? 'bg-emerald-50 text-[#22A447] border border-emerald-200'
                         : 'bg-zinc-100 text-zinc-600'
                     }`}
                   >
@@ -1374,7 +1491,24 @@ export function OwnerDashboardView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteOffer(offer.id)}
+                    onClick={() => openEditOfferForm(offer)}
+                    className="p-1.5 text-zinc-500 hover:text-zinc-900 cursor-pointer"
+                    title="Edit offer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setError('');
+                      try {
+                        await ensureLiveCatalog();
+                        await deleteOffer(offer.id);
+                        showToast(`Offer ${offer.code} deleted.`);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Unable to delete offer.');
+                      }
+                    }}
                     className="p-1.5 text-zinc-400 hover:text-red-700 cursor-pointer"
                     title="Delete offer"
                   >
@@ -1421,11 +1555,26 @@ export function OwnerDashboardView({
                   <td className="py-3 px-4">
                     <select
                       value={order.status}
-                      onChange={(e) =>
-                        updateOrderByStaffOrOwner(order.id, {
-                          status: e.target.value as OrderStatus,
-                        })
-                      }
+                      onChange={async (e) => {
+                        const nextStatus = e.target.value as OrderStatus;
+                        setError('');
+                        try {
+                          await updateOrderByStaffOrOwner(order.id, { status: nextStatus });
+                          if (order.orderType === 'dine-in' && order.tableId) {
+                            const exists = tables.some((t) => t.id === order.tableId);
+                            if (exists) {
+                              if (nextStatus === 'preparing') {
+                                await updateTableStatus(order.tableId, 'occupied', order.id);
+                              } else if (nextStatus === 'completed' || nextStatus === 'cancelled') {
+                                await updateTableStatus(order.tableId, 'cleaning', '');
+                              }
+                            }
+                          }
+                          showToast(`${order.orderNumber} marked ${nextStatus}.`);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Unable to update order.');
+                        }
+                      }}
                       className="px-2.5 py-1 text-xs border border-zinc-300 rounded-lg bg-white"
                     >
                       <option value="placed">Placed</option>
@@ -1440,18 +1589,26 @@ export function OwnerDashboardView({
                     <div className="flex items-center gap-2">
                       <span className="capitalize text-zinc-700">{order.paymentMethod}</span>
                       {order.paymentStatus === 'paid' ? (
-                        <span className="text-emerald-700 font-semibold">Paid</span>
+                        <span className="text-[#22A447] font-semibold">Paid</span>
                       ) : (
                         <button
                           type="button"
-                          onClick={() =>
-                            updateOrderByStaffOrOwner(order.id, {
-                              paymentStatus: 'paid',
-                              paymentRef:
-                                order.paymentRef || `OWNER-${order.paymentMethod.toUpperCase()}`,
-                            })
-                          }
-                          className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded cursor-pointer"
+                          onClick={async () => {
+                            setError('');
+                            try {
+                              await updateOrderByStaffOrOwner(order.id, {
+                                paymentStatus: 'paid',
+                                paymentRef:
+                                  order.paymentRef || `OWNER-${order.paymentMethod.toUpperCase()}`,
+                              });
+                              showToast(`${order.orderNumber} marked paid.`);
+                            } catch (err) {
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to confirm payment.'
+                              );
+                            }
+                          }}
+                          className="px-2.5 py-0.5 bg-orange-50 text-[#FF5A1F] border border-orange-200 rounded-full font-semibold cursor-pointer"
                         >
                           Mark Paid
                         </button>
@@ -1465,7 +1622,7 @@ export function OwnerDashboardView({
                     <button
                       type="button"
                       onClick={() => onOpenReceipt(order)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 rounded-lg text-zinc-800 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1 bg-[#F5F5F7] hover:bg-zinc-200 rounded-full text-zinc-800 cursor-pointer"
                     >
                       <Printer className="w-3 h-3" />
                       Print
@@ -1634,7 +1791,17 @@ export function OwnerDashboardView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => deleteStaffMember(m.id)}
+                            onClick={async () => {
+                              setError('');
+                              try {
+                                await deleteStaffMember(m.id);
+                                showToast(`${m.name} removed.`);
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error ? err.message : 'Unable to remove staff member.'
+                                );
+                              }
+                            }}
                             className="p-1.5 text-zinc-500 hover:text-red-700 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

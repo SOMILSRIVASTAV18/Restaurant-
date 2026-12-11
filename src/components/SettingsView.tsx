@@ -256,7 +256,7 @@ export function SettingsView({ settings }: SettingsViewProps) {
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] disabled:opacity-50 rounded-full transition-colors cursor-pointer"
             >
               <Save className="w-4 h-4" />
               {saving ? 'Saving...' : 'Save Restaurant Settings'}
@@ -265,9 +265,9 @@ export function SettingsView({ settings }: SettingsViewProps) {
         </form>
 
         {/* Live UPI & Receipt Preview */}
-        <aside className="lg:col-span-4 bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
+        <aside className="lg:col-span-4 bg-white border border-zinc-200 rounded-2xl p-6 space-y-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-            <QrCode className="w-4 h-4 text-emerald-700" />
+            <QrCode className="w-4 h-4 text-[#FF5A1F]" />
             Live Receipt &amp; UPI Preview
           </div>
 

@@ -59,10 +59,11 @@ export function buildUpiUri(params: {
 }): string {
   const pa = encodeURIComponent(params.upiId.trim());
   const pn = encodeURIComponent(params.payeeName.trim() || 'Restaurant');
-  const am = params.amount.toFixed(2);
-  const ref = params.orderId ? `${params.orderNumber}` : params.orderNumber;
-  const tr = encodeURIComponent(ref);
-  const tn = encodeURIComponent(`Order ${params.orderNumber}${params.orderId ? ` (${params.orderId.slice(0, 12)})` : ''}`);
+  const am = Math.max(0, params.amount).toFixed(2);
+  const tr = encodeURIComponent(params.orderNumber.replace(/[^a-zA-Z0-9]/g, ''));
+  const tn = encodeURIComponent(
+    `Order ${params.orderNumber}${params.orderId ? ` (${params.orderId.slice(0, 12)})` : ''}`
+  );
   return `upi://pay?pa=${pa}&pn=${pn}&am=${am}&cu=INR&tr=${tr}&tn=${tn}`;
 }
 

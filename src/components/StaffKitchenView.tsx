@@ -59,10 +59,17 @@ export function StaffKitchenView({
     try {
       await updateOrderByStaffOrOwner(order.id, { status: nextStatus });
       if (order.orderType === 'dine-in' && order.tableId) {
-        if (nextStatus === 'preparing') {
-          await updateTableStatus(order.tableId, 'occupied', order.id);
-        } else if (nextStatus === 'completed' || nextStatus === 'cancelled') {
-          await updateTableStatus(order.tableId, 'cleaning', '');
+        const tableExists = tables.some((t) => t.id === order.tableId);
+        if (tableExists) {
+          try {
+            if (nextStatus === 'preparing') {
+              await updateTableStatus(order.tableId, 'occupied', order.id);
+            } else if (nextStatus === 'completed' || nextStatus === 'cancelled') {
+              await updateTableStatus(order.tableId, 'cleaning', '');
+            }
+          } catch {
+            // Keep order transition successful even if table record changed concurrently
+          }
         }
       }
     } catch (err) {
@@ -87,11 +94,26 @@ export function StaffKitchenView({
     }
   };
 
+  const handleCycleTable = async (table: DiningTable) => {
+    setError('');
+    const nextStatus: Record<TableStatus, TableStatus> = {
+      available: 'occupied',
+      occupied: 'cleaning',
+      cleaning: 'available',
+      reserved: 'occupied',
+    };
+    try {
+      await updateTableStatus(table.id, nextStatus[table.status], '');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update table status.');
+    }
+  };
+
   return (
-    <div className="space-y-8 pb-20">
+    <div className="space-y-8 pb-24 md:pb-16">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-zinc-950">
+          <h1 className="text-2xl sm:text-3xl font-bold text-zinc-950">
             Kitchen &amp; Floor Operations
           </h1>
           <p className="text-xs sm:text-sm text-zinc-500 mt-1">
@@ -99,7 +121,7 @@ export function StaffKitchenView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
           {STATUS_FILTERS.map((f) => {
             const count =
               f.id === 'active'
@@ -111,10 +133,10 @@ export function StaffKitchenView({
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
-                className={`min-h-[40px] px-3 py-1.5 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`min-h-[40px] px-4 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-zinc-900 text-white'
-                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+                    ? 'bg-[#FF5A1F] text-white'
+                    : 'bg-[#F5F5F7] text-zinc-700 hover:bg-zinc-200/70'
                 }`}
               >
                 {f.label} ({count})
@@ -125,15 +147,15 @@ export function StaffKitchenView({
       </div>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-800 text-xs rounded-xl px-4 py-3">
+        <div className="bg-red-50 border border-red-200 text-red-800 text-xs rounded-2xl px-4 py-3">
           {error}
         </div>
       )}
 
       {filteredOrders.length === 0 ? (
-        <div className="bg-white border border-zinc-200 rounded-2xl p-12 text-center space-y-2">
-          <ChefHat className="w-8 h-8 text-zinc-300 mx-auto" />
-          <p className="text-sm font-medium text-zinc-800">No orders in this queue</p>
+        <div className="bg-[#F5F5F7] rounded-3xl p-12 text-center space-y-2">
+          <ChefHat className="w-8 h-8 text-zinc-400 mx-auto" />
+          <p className="text-sm font-bold text-zinc-800">No orders in this queue</p>
           <p className="text-xs text-zinc-500">
             New customer orders appear here automatically in real time.
           </p>
@@ -147,7 +169,7 @@ export function StaffKitchenView({
             return (
               <div
                 key={order.id}
-                className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col justify-between gap-4"
+                className="bg-white border border-zinc-200/80 rounded-2xl p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -156,7 +178,7 @@ export function StaffKitchenView({
                         <span className="font-mono text-sm font-bold text-zinc-950">
                           {order.orderNumber}
                         </span>
-                        <span className="text-xs text-zinc-500">·</span>
+                        <span className="text-xs text-zinc-400">·</span>
                         <span className="text-xs font-semibold text-zinc-800">
                           {order.orderType === 'dine-in'
                             ? order.tableNumber || 'Table'
@@ -170,14 +192,14 @@ export function StaffKitchenView({
                       </p>
                     </div>
                     <span
-                      className={`text-xs font-semibold px-2.5 py-1 rounded-lg capitalize whitespace-nowrap ${
+                      className={`text-xs font-semibold px-3 py-1 rounded-full capitalize whitespace-nowrap ${
                         order.status === 'placed'
-                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          ? 'bg-orange-50 text-[#FF5A1F] border border-orange-200'
                           : order.status === 'preparing'
-                            ? 'bg-zinc-900 text-white'
+                            ? 'bg-zinc-950 text-white'
                             : order.status === 'ready'
-                              ? 'bg-emerald-700 text-white'
-                              : 'bg-zinc-100 text-zinc-700'
+                              ? 'bg-[#22A447] text-white'
+                              : 'bg-[#F5F5F7] text-zinc-700'
                       }`}
                     >
                       {order.status}
@@ -188,17 +210,17 @@ export function StaffKitchenView({
                     {order.items.map((item, idx) => (
                       <div key={`${item.menuItemId}_${idx}`} className="flex justify-between text-xs">
                         <div>
-                          <span className="text-zinc-900 font-medium">
+                          <span className="text-zinc-900 font-semibold">
                             <span className="font-mono font-bold mr-1.5">{item.quantity}×</span>
                             {item.name}
                           </span>
                           {item.customizations && item.customizations.length > 0 && (
-                            <div className="text-[11px] text-emerald-700 pl-5">
+                            <div className="text-[11px] text-[#FF5A1F] pl-5">
                               {item.customizations.join(', ')}
                             </div>
                           )}
                         </div>
-                        <span className="font-mono text-zinc-600 tabular-nums shrink-0">
+                        <span className="font-mono text-zinc-700 tabular-nums shrink-0">
                           {formatMoney(item.lineTotal, cur)}
                         </span>
                       </div>
@@ -208,16 +230,16 @@ export function StaffKitchenView({
                   <div className="flex items-center justify-between text-xs">
                     <div>
                       <span className="text-zinc-500">Bill: </span>
-                      <span className="font-mono font-semibold text-zinc-950 tabular-nums">
+                      <span className="font-mono font-bold text-zinc-950 tabular-nums">
                         {formatMoney(order.totalAmount, cur)}
                       </span>
                     </div>
                     <span
-                      className={`font-medium ${
+                      className={`font-semibold ${
                         order.paymentStatus === 'paid'
-                          ? 'text-emerald-700'
+                          ? 'text-[#22A447]'
                           : order.paymentStatus === 'awaiting_verification'
-                            ? 'text-amber-700'
+                            ? 'text-[#FF5A1F]'
                             : 'text-zinc-600'
                       }`}
                     >
@@ -236,7 +258,7 @@ export function StaffKitchenView({
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleStatusUpdate(order, transition.next)}
-                      className="w-full min-h-[44px] py-2 px-3 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
+                      className="w-full min-h-[44px] py-2 px-4 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] disabled:opacity-50 rounded-full transition-colors cursor-pointer"
                     >
                       {isBusy ? 'Updating...' : transition.label}
                     </button>
@@ -248,7 +270,7 @@ export function StaffKitchenView({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleMarkPaid(order)}
-                        className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl cursor-pointer"
+                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-[#22A447] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-full cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5" />
                         Confirm Paid
@@ -258,7 +280,7 @@ export function StaffKitchenView({
                     <button
                       type="button"
                       onClick={() => onOpenReceipt(order)}
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-4 text-xs font-semibold text-zinc-800 bg-[#F5F5F7] hover:bg-zinc-200 rounded-full cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       Receipt
@@ -270,7 +292,7 @@ export function StaffKitchenView({
                         disabled={isBusy}
                         onClick={() => handleStatusUpdate(order, 'cancelled')}
                         title="Cancel Order"
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-red-700 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer"
+                        className="min-h-[42px] min-w-[42px] flex items-center justify-center text-red-600 bg-red-50 hover:bg-red-100 rounded-full cursor-pointer"
                       >
                         <XCircle className="w-4 h-4" />
                       </button>
@@ -283,52 +305,44 @@ export function StaffKitchenView({
         </div>
       )}
 
-      <section className="space-y-4 pt-6 border-t border-zinc-200">
+      <section className="space-y-4 pt-6 border-t border-zinc-100">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-zinc-900">Dining Room Tables</h2>
+          <h2 className="text-lg font-bold text-zinc-950">Dining Room Tables</h2>
           <span className="text-xs text-zinc-500">Tap table to cycle status</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-          {tables.map((table) => {
-            const nextStatus: Record<TableStatus, TableStatus> = {
-              available: 'occupied',
-              occupied: 'cleaning',
-              cleaning: 'available',
-              reserved: 'occupied',
-            };
-            return (
-              <button
-                key={table.id}
-                type="button"
-                onClick={() => updateTableStatus(table.id, nextStatus[table.status], '')}
-                className="min-h-[88px] bg-white border border-zinc-200 hover:border-zinc-400 rounded-2xl p-4 text-left space-y-1.5 transition-colors cursor-pointer"
+          {tables.map((table) => (
+            <button
+              key={table.id}
+              type="button"
+              onClick={() => handleCycleTable(table)}
+              className="min-h-[88px] bg-white border border-zinc-200/80 hover:border-[#FF5A1F] rounded-2xl p-4 text-left space-y-1.5 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-sm text-zinc-950">
+                  {table.tableNumber}
+                </span>
+                <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
+              </div>
+              <p className="text-xs text-zinc-500">
+                {table.zone} · {table.capacity} seats
+              </p>
+              <p
+                className={`text-xs font-bold capitalize ${
+                  table.status === 'available'
+                    ? 'text-[#22A447]'
+                    : table.status === 'occupied'
+                      ? 'text-[#FF5A1F]'
+                      : table.status === 'reserved'
+                        ? 'text-zinc-900'
+                        : 'text-zinc-500'
+                }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-bold text-sm text-zinc-950">
-                    {table.tableNumber}
-                  </span>
-                  <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
-                </div>
-                <p className="text-xs text-zinc-500">
-                  {table.zone} · {table.capacity} seats
-                </p>
-                <p
-                  className={`text-xs font-semibold capitalize ${
-                    table.status === 'available'
-                      ? 'text-emerald-700'
-                      : table.status === 'occupied'
-                        ? 'text-amber-700'
-                        : table.status === 'reserved'
-                          ? 'text-zinc-900'
-                          : 'text-zinc-500'
-                  }`}
-                >
-                  {table.status}
-                </p>
-              </button>
-            );
-          })}
+                {table.status}
+              </p>
+            </button>
+          ))}
         </div>
       </section>
     </div>
