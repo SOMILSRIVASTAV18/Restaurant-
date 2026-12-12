@@ -31,6 +31,8 @@ import {
   playOrderBuzzer,
   registerBuzzerGestureUnlock,
   setBuzzerMuted as persistBuzzerMuted,
+  stopOrderBuzzer,
+  subscribeBuzzerRinging,
   unlockBuzzerAudio,
 } from './utils/orderBuzzer';
 import { resolveTableByInput } from './utils/tableCode';
@@ -115,6 +117,7 @@ function RestaurantWorkspace() {
   const [allOrdersLoaded, setAllOrdersLoaded] = useState(false);
   const [buzzerMuted, setBuzzerMuted] = useState(() => isBuzzerMuted());
   const [buzzerBlocked, setBuzzerBlocked] = useState(false);
+  const [buzzerRinging, setBuzzerRinging] = useState(false);
   const [incomingOrderAlert, setIncomingOrderAlert] = useState<{
     orderNumber: string;
     channelLabel: string;
@@ -174,8 +177,17 @@ function RestaurantWorkspace() {
 
   // Unlock browser Web Audio on any staff/owner interaction for reliable order buzzers
   useEffect(() => {
-    if (!authReady || !user || !isStaff) return;
-    return registerBuzzerGestureUnlock();
+    if (!authReady || !user || !isStaff) {
+      stopOrderBuzzer();
+      return;
+    }
+    const unsubRinging = subscribeBuzzerRinging(setBuzzerRinging);
+    const unsubGesture = registerBuzzerGestureUnlock();
+    return () => {
+      unsubRinging();
+      unsubGesture();
+      stopOrderBuzzer();
+    };
   }, [authReady, user, isStaff]);
 
   // Trigger buzzer sound & live alert banner whenever a new order arrives for Owner or Kitchen
@@ -562,7 +574,9 @@ function RestaurantWorkspace() {
                     const nextMuted = !buzzerMuted;
                     setBuzzerMuted(nextMuted);
                     persistBuzzerMuted(nextMuted);
-                    if (!nextMuted) {
+                    if (nextMuted) {
+                      stopOrderBuzzer();
+                    } else {
                       await unlockBuzzerAudio();
                       const res = await playOrderBuzzer({ force: true });
                       setBuzzerBlocked(res === 'blocked');
@@ -577,7 +591,7 @@ function RestaurantWorkspace() {
                   }`}
                 >
                   {buzzerMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  {!buzzerMuted && incomingOrderAlert && (
+                  {!buzzerMuted && (buzzerRinging || incomingOrderAlert) && (
                     <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF5A1F] animate-ping" />
                   )}
                 </button>
@@ -661,9 +675,19 @@ function RestaurantWorkspace() {
                   Enable Sound
                 </button>
               )}
+              {buzzerRinging && (
+                <button
+                  type="button"
+                  onClick={() => stopOrderBuzzer()}
+                  className="px-3 py-1.5 rounded-full bg-white text-[#FF5A1F] text-xs font-bold cursor-pointer"
+                >
+                  Stop Buzzer
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
+                  stopOrderBuzzer();
                   if (isOwner) {
                     setOwnerTab('orders');
                     setView('owner');
@@ -679,6 +703,7 @@ function RestaurantWorkspace() {
               <button
                 type="button"
                 onClick={() => {
+                  stopOrderBuzzer();
                   setIncomingOrderAlert(null);
                   setBuzzerBlocked(false);
                 }}

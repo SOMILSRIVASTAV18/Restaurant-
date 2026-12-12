@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   BellRing,
@@ -20,6 +20,7 @@ import {
   Star,
   Trash2,
   Users,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -42,7 +43,12 @@ import {
   TableZone,
 } from '../types';
 import { formatMoney, formatTimestamp, getEffectivePrice } from '../utils/billing';
-import { playOrderBuzzer, unlockBuzzerAudio } from '../utils/orderBuzzer';
+import {
+  playOrderBuzzer,
+  stopOrderBuzzer,
+  subscribeBuzzerRinging,
+  unlockBuzzerAudio,
+} from '../utils/orderBuzzer';
 import { shareOrCopyItem } from '../utils/shareItem';
 import { generateRandomTableCode } from '../utils/tableCode';
 import {
@@ -132,6 +138,9 @@ export function OwnerDashboardView({
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const [buzzerRinging, setBuzzerRinging] = useState(false);
+
+  useEffect(() => subscribeBuzzerRinging(setBuzzerRinging), []);
 
   // Category creation & image/icon editor state
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -776,13 +785,30 @@ export function OwnerDashboardView({
           <button
             type="button"
             onClick={async () => {
+              if (buzzerRinging) {
+                stopOrderBuzzer();
+                return;
+              }
               await unlockBuzzerAudio();
               await playOrderBuzzer({ force: true });
             }}
-            className="self-start lg:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-orange-50 hover:bg-orange-100 text-[#FF5A1F] text-xs font-semibold transition-colors cursor-pointer"
+            className={`self-start lg:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              buzzerRinging
+                ? 'bg-[#FF5A1F] text-white hover:bg-[#E84D14]'
+                : 'bg-orange-50 hover:bg-orange-100 text-[#FF5A1F]'
+            }`}
           >
-            <BellRing className="w-3.5 h-3.5" />
-            <span>Test Buzzer</span>
+            {buzzerRinging ? (
+              <>
+                <VolumeX className="w-3.5 h-3.5" />
+                <span>Stop Buzzer</span>
+              </>
+            ) : (
+              <>
+                <BellRing className="w-3.5 h-3.5" />
+                <span>Test Buzzer</span>
+              </>
+            )}
           </button>
         )}
 

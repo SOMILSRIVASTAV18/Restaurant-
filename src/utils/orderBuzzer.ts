@@ -1,9 +1,32 @@
 const BUZZER_MUTED_KEY = 'restaurant_order_buzzer_muted';
+const BUZZER_DURATION_MS = 5000;
 
 type AudioContextConstructor = typeof AudioContext;
 
 let sharedAudioCtx: AudioContext | null = null;
 let lastBuzzAt = 0;
+let activeMasterGain: GainNode | null = null;
+let activeOscillators: OscillatorNode[] = [];
+let activeStopTimer: number | null = null;
+let activeRinging = false;
+const activeListeners = new Set<(ringing: boolean) => void>();
+
+function notifyRingingState(ringing: boolean): void {
+  activeRinging = ringing;
+  activeListeners.forEach((cb) => cb(ringing));
+}
+
+export function isBuzzerRinging(): boolean {
+  return activeRinging;
+}
+
+export function subscribeBuzzerRinging(cb: (ringing: boolean) => void): () => void {
+  activeListeners.add(cb);
+  cb(activeRinging);
+  return () => {
+    activeListeners.delete(cb);
+  };
+}
 
 function getAudioContextConstructor(): AudioContextConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -64,49 +87,121 @@ export function registerBuzzerGestureUnlock(): () => void {
   };
 }
 
-function scheduleBuzzerSequence(ctx: AudioContext): void {
+export function stopOrderBuzzer(): void {
+  if (activeStopTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(activeStopTimer);
+    activeStopTimer = null;
+  }
+
+  activeOscillators.forEach((osc) => {
+    try {
+      osc.stop();
+      osc.disconnect();
+    } catch {
+      // Oscillator may already have stopped
+    }
+  });
+  activeOscillators = [];
+
+  if (activeMasterGain) {
+    try {
+      activeMasterGain.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+    activeMasterGain = null;
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(0);
+    } catch {
+      // Ignore vibration errors
+    }
+  }
+
+  if (activeRinging) {
+    notifyRingingState(false);
+  }
+}
+
+function scheduleLoudFiveSecondBuzzer(ctx: AudioContext): void {
+  stopOrderBuzzer();
+
   const now = ctx.currentTime + 0.02;
 
-  // Lowpass filter keeps the buzzer crisp and audible without harshness
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(3400, now);
-  filter.connect(ctx.destination);
+  // Dynamics compressor acts as a loud limiter so the buzzer reaches maximum speaker volume cleanly
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.setValueAtTime(-14, now);
+  compressor.knee.setValueAtTime(6, now);
+  compressor.ratio.setValueAtTime(12, now);
+  compressor.attack.setValueAtTime(0.002, now);
+  compressor.release.setValueAtTime(0.08, now);
+  compressor.connect(ctx.destination);
 
-  // 3 rapid kitchen POS buzzer bursts (dual-tone alert)
-  const pulses: { start: number; duration: number; freqA: number; freqB: number }[] = [
-    { start: 0, duration: 0.22, freqA: 880, freqB: 1174.66 },
-    { start: 0.29, duration: 0.22, freqA: 783.99, freqB: 1046.5 },
-    { start: 0.58, duration: 0.34, freqA: 987.77, freqB: 1318.51 },
-  ];
+  const masterGain = ctx.createGain();
+  masterGain.gain.setValueAtTime(0.95, now);
+  masterGain.connect(compressor);
+  activeMasterGain = masterGain;
 
-  pulses.forEach((pulse) => {
-    const startAt = now + pulse.start;
-    const stopAt = startAt + pulse.duration;
+  // High-presence bandpass/lowpass shaping for maximum audibility on phone, tablet, and desktop speakers
+  const toneFilter = ctx.createBiquadFilter();
+  toneFilter.type = 'lowpass';
+  toneFilter.frequency.setValueAtTime(4200, now);
+  toneFilter.connect(masterGain);
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, startAt);
-    gain.gain.exponentialRampToValueAtTime(0.28, startAt + 0.018);
-    gain.gain.setValueAtTime(0.26, stopAt - 0.045);
-    gain.gain.exponentialRampToValueAtTime(0.0001, stopAt);
-    gain.connect(filter);
+  const createdOscs: OscillatorNode[] = [];
 
-    const oscA = ctx.createOscillator();
-    oscA.type = 'sawtooth';
-    oscA.frequency.setValueAtTime(pulse.freqA, startAt);
+  // 10 urgent cycles x 0.50s = full 5.0 seconds loud kitchen POS buzzer
+  const cycles = 10;
+  for (let i = 0; i < cycles; i++) {
+    const cycleStart = now + i * 0.5;
 
-    const oscB = ctx.createOscillator();
-    oscB.type = 'triangle';
-    oscB.frequency.setValueAtTime(pulse.freqB, startAt);
+    const subPulses: { offset: number; duration: number; freqA: number; freqB: number }[] = [
+      { offset: 0, duration: 0.19, freqA: 1046.5, freqB: 1567.98 },
+      { offset: 0.21, duration: 0.19, freqA: 880, freqB: 1318.51 },
+    ];
 
-    oscA.connect(gain);
-    oscB.connect(gain);
+    subPulses.forEach((pulse) => {
+      const startAt = cycleStart + pulse.offset;
+      const stopAt = startAt + pulse.duration;
 
-    oscA.start(startAt);
-    oscB.start(startAt);
-    oscA.stop(stopAt + 0.02);
-    oscB.stop(stopAt + 0.02);
-  });
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.001, startAt);
+      env.gain.exponentialRampToValueAtTime(0.9, startAt + 0.012);
+      env.gain.setValueAtTime(0.85, stopAt - 0.02);
+      env.gain.exponentialRampToValueAtTime(0.001, stopAt);
+      env.connect(toneFilter);
+
+      // Layered square + sawtooth waves create an unmistakable loud commercial kitchen buzzer timbre
+      const oscA = ctx.createOscillator();
+      oscA.type = 'square';
+      oscA.frequency.setValueAtTime(pulse.freqA, startAt);
+
+      const oscB = ctx.createOscillator();
+      oscB.type = 'sawtooth';
+      oscB.frequency.setValueAtTime(pulse.freqB, startAt);
+
+      oscA.connect(env);
+      oscB.connect(env);
+
+      oscA.start(startAt);
+      oscB.start(startAt);
+      oscA.stop(stopAt + 0.015);
+      oscB.stop(stopAt + 0.015);
+
+      createdOscs.push(oscA, oscB);
+    });
+  }
+
+  activeOscillators = createdOscs;
+  notifyRingingState(true);
+
+  if (typeof window !== 'undefined') {
+    activeStopTimer = window.setTimeout(() => {
+      stopOrderBuzzer();
+    }, BUZZER_DURATION_MS + 100);
+  }
 }
 
 export type BuzzerPlayResult = 'played' | 'muted' | 'blocked' | 'unsupported';
@@ -118,10 +213,13 @@ export async function playOrderBuzzer(options?: {
     return 'muted';
   }
 
-  // Vibrate on supported mobile / tablet devices as tactile reinforcement
+  // Strong 5-second intermittent vibration pattern on supported mobile devices
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
-      navigator.vibrate([200, 90, 200, 90, 280]);
+      navigator.vibrate([
+        350, 150, 350, 150, 350, 150, 350, 150, 350, 150,
+        350, 150, 350, 150, 350, 150, 350, 150, 350,
+      ]);
     } catch {
       // Ignore vibration permission failures
     }
@@ -143,11 +241,11 @@ export async function playOrderBuzzer(options?: {
   }
 
   const nowMs = Date.now();
-  if (!options?.force && nowMs - lastBuzzAt < 750) {
+  if (!options?.force && nowMs - lastBuzzAt < 800) {
     return 'played';
   }
   lastBuzzAt = nowMs;
 
-  scheduleBuzzerSequence(ctx);
+  scheduleLoudFiveSecondBuzzer(ctx);
   return 'played';
 }

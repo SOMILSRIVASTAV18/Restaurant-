@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
   ChefHat,
   Clock,
   Printer,
+  VolumeX,
   XCircle,
 } from 'lucide-react';
 import {
@@ -13,7 +14,12 @@ import {
   RestaurantSettings,
 } from '../types';
 import { formatMoney, formatTimestamp } from '../utils/billing';
-import { playOrderBuzzer, unlockBuzzerAudio } from '../utils/orderBuzzer';
+import {
+  playOrderBuzzer,
+  stopOrderBuzzer,
+  subscribeBuzzerRinging,
+  unlockBuzzerAudio,
+} from '../utils/orderBuzzer';
 import { updateOrderByStaffOrOwner, updateTableStatus } from '../services/firestoreService';
 
 interface StaffKitchenViewProps {
@@ -50,7 +56,10 @@ export function StaffKitchenView({
   const [filter, setFilter] = useState<QueueFilter>('active');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [buzzerRinging, setBuzzerRinging] = useState(false);
   const cur = settings.currencySymbol;
+
+  useEffect(() => subscribeBuzzerRinging(setBuzzerRinging), []);
 
   const stats = useMemo(() => {
     return {
@@ -122,13 +131,30 @@ export function StaffKitchenView({
           <button
             type="button"
             onClick={async () => {
+              if (buzzerRinging) {
+                stopOrderBuzzer();
+                return;
+              }
               await unlockBuzzerAudio();
               await playOrderBuzzer({ force: true });
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-orange-50 hover:bg-orange-100 text-[#FF5A1F] text-xs font-semibold transition-colors cursor-pointer"
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              buzzerRinging
+                ? 'bg-[#FF5A1F] text-white hover:bg-[#E84D14]'
+                : 'bg-orange-50 hover:bg-orange-100 text-[#FF5A1F]'
+            }`}
           >
-            <BellRing className="w-3.5 h-3.5" />
-            <span>Test Buzzer</span>
+            {buzzerRinging ? (
+              <>
+                <VolumeX className="w-3.5 h-3.5" />
+                <span>Stop Buzzer</span>
+              </>
+            ) : (
+              <>
+                <BellRing className="w-3.5 h-3.5" />
+                <span>Test Buzzer</span>
+              </>
+            )}
           </button>
         </div>
       </div>
