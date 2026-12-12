@@ -29,7 +29,9 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { formatMoney } from './utils/billing';
 import {
+  hasOrderAlreadyBuzzed,
   isBuzzerMuted,
+  markOrdersAsBuzzed,
   playOrderBuzzer,
   registerBuzzerGestureUnlock,
   setBuzzerMuted as persistBuzzerMuted,
@@ -161,9 +163,11 @@ function RestaurantWorkspace() {
     return subscribeMyOrders(user.uid, setSignedInOrders);
   }, [authReady, user]);
 
+  const staffUid = user?.uid || '';
+
   // Staff / Owner subscriptions
   useEffect(() => {
-    if (!authReady || !user || !isStaff) {
+    if (!authReady || !staffUid || !isStaff) {
       setAllOrders([]);
       setAllOrdersLoaded(false);
       knownOrderIdsRef.current.clear();
@@ -175,11 +179,11 @@ function RestaurantWorkspace() {
       setAllOrders(list);
       setAllOrdersLoaded(true);
     });
-  }, [authReady, user, isStaff]);
+  }, [authReady, staffUid, isStaff]);
 
   // Unlock browser Web Audio on any staff/owner interaction for reliable order buzzers
   useEffect(() => {
-    if (!authReady || !user || !isStaff) {
+    if (!authReady || !staffUid || !isStaff) {
       stopOrderBuzzer();
       return;
     }
@@ -190,29 +194,32 @@ function RestaurantWorkspace() {
       unsubGesture();
       stopOrderBuzzer();
     };
-  }, [authReady, user, isStaff]);
+  }, [authReady, staffUid, isStaff]);
 
-  // Trigger buzzer sound & live alert banner whenever a new order arrives for Owner or Kitchen
+  // Trigger buzzer sound & live alert banner strictly once when a brand-new order arrives
   useEffect(() => {
-    if (!authReady || !user || !isStaff || !allOrdersLoaded) return;
+    if (!authReady || !staffUid || !isStaff || !allOrdersLoaded) return;
 
     if (!ordersBaselineReadyRef.current) {
-      knownOrderIdsRef.current = new Set(allOrders.map((o) => o.id));
+      const initialIds = allOrders.map((o) => o.id);
+      knownOrderIdsRef.current = new Set(initialIds);
+      markOrdersAsBuzzed(initialIds);
       ordersBaselineReadyRef.current = true;
       return;
     }
 
-    const newlyArrived = allOrders.filter((o) => !knownOrderIdsRef.current.has(o.id));
+    const newlyArrived = allOrders.filter(
+      (o) => !knownOrderIdsRef.current.has(o.id) && !hasOrderAlreadyBuzzed(o.id)
+    );
+    allOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
     if (newlyArrived.length === 0) return;
 
-    newlyArrived.forEach((o) => knownOrderIdsRef.current.add(o.id));
+    markOrdersAsBuzzed(newlyArrived.map((o) => o.id));
 
-    const freshActiveOrders = newlyArrived.filter(
-      (o) => o.status !== 'completed' && o.status !== 'cancelled'
-    );
-    if (freshActiveOrders.length === 0) return;
+    const freshPlacedOrders = newlyArrived.filter((o) => o.status === 'placed');
+    if (freshPlacedOrders.length === 0) return;
 
-    const latestOrder = freshActiveOrders[0];
+    const latestOrder = freshPlacedOrders[0];
     const channelLabel =
       latestOrder.orderType === 'dine-in'
         ? `Table ${latestOrder.tableNumber || ''}`.trim()
@@ -233,7 +240,7 @@ function RestaurantWorkspace() {
         setBuzzerBlocked(false);
       }
     });
-  }, [allOrders, allOrdersLoaded, authReady, user, isStaff]);
+  }, [allOrders, allOrdersLoaded, authReady, staffUid, isStaff]);
 
   useEffect(() => {
     if (!incomingOrderAlert || buzzerBlocked) return;
@@ -581,8 +588,7 @@ function RestaurantWorkspace() {
                       stopOrderBuzzer();
                     } else {
                       await unlockBuzzerAudio();
-                      const res = await playOrderBuzzer({ force: true });
-                      setBuzzerBlocked(res === 'blocked');
+                      setBuzzerBlocked(false);
                     }
                   }}
                   aria-label={buzzerMuted ? 'Unmute order buzzer' : 'Mute order buzzer'}

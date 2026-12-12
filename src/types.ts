@@ -45,6 +45,7 @@ export const FIELD_LIMITS = {
   offerCodePattern: /^[A-Z0-9_\-]+$/,
   offerCodeMax: 32,
   notesMax: 400,
+  deliveryAddressMax: 300,
   maxOrderItems: 30,
   maxCustomizations: 15,
   maxSizes: 10,
@@ -172,6 +173,9 @@ export interface Order {
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   paymentRef: string;
+  deliveryAddress?: string;
+  deliveryLat?: number;
+  deliveryLng?: number;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

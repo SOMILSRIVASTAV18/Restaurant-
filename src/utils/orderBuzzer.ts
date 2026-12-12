@@ -1,5 +1,7 @@
 const BUZZER_MUTED_KEY = 'restaurant_order_buzzer_muted';
+const BUZZED_ORDER_IDS_KEY = 'restaurant_buzzed_order_ids';
 const BUZZER_DURATION_MS = 5000;
+const MAX_STORED_ORDER_IDS = 200;
 
 type AudioContextConstructor = typeof AudioContext;
 
@@ -59,6 +61,33 @@ export function setBuzzerMuted(muted: boolean): void {
     window.localStorage.setItem(BUZZER_MUTED_KEY, muted ? 'true' : 'false');
   } catch {
     // Ignore storage errors in restricted contexts
+  }
+}
+
+function readBuzzedOrderIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(BUZZED_ORDER_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function hasOrderAlreadyBuzzed(orderId: string): boolean {
+  return readBuzzedOrderIds().includes(orderId);
+}
+
+export function markOrdersAsBuzzed(orderIds: string[]): void {
+  if (typeof window === 'undefined' || orderIds.length === 0) return;
+  try {
+    const existing = readBuzzedOrderIds();
+    const merged = Array.from(new Set([...orderIds, ...existing])).slice(0, MAX_STORED_ORDER_IDS);
+    window.localStorage.setItem(BUZZED_ORDER_IDS_KEY, JSON.stringify(merged));
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -125,12 +154,14 @@ export function stopOrderBuzzer(): void {
   }
 }
 
-function scheduleLoudFiveSecondBuzzer(ctx: AudioContext): void {
+function scheduleSingleLoudFiveSecondRing(ctx: AudioContext): void {
   stopOrderBuzzer();
 
   const now = ctx.currentTime + 0.02;
+  const durationSec = BUZZER_DURATION_MS / 1000;
+  const stopAt = now + durationSec;
 
-  // Dynamics compressor acts as a loud limiter so the buzzer reaches maximum speaker volume cleanly
+  // Dynamics compressor maximizes clean output volume without clipping
   const compressor = ctx.createDynamicsCompressor();
   compressor.threshold.setValueAtTime(-14, now);
   compressor.knee.setValueAtTime(6, now);
@@ -140,61 +171,44 @@ function scheduleLoudFiveSecondBuzzer(ctx: AudioContext): void {
   compressor.connect(ctx.destination);
 
   const masterGain = ctx.createGain();
-  masterGain.gain.setValueAtTime(0.95, now);
+  masterGain.gain.setValueAtTime(0.001, now);
+  masterGain.gain.exponentialRampToValueAtTime(0.95, now + 0.03);
+  masterGain.gain.setValueAtTime(0.92, stopAt - 0.35);
+  masterGain.gain.exponentialRampToValueAtTime(0.001, stopAt);
   masterGain.connect(compressor);
   activeMasterGain = masterGain;
 
-  // High-presence bandpass/lowpass shaping for maximum audibility on phone, tablet, and desktop speakers
   const toneFilter = ctx.createBiquadFilter();
   toneFilter.type = 'lowpass';
-  toneFilter.frequency.setValueAtTime(4200, now);
+  toneFilter.frequency.setValueAtTime(2800, now);
   toneFilter.connect(masterGain);
 
-  const createdOscs: OscillatorNode[] = [];
+  // Single continuous 5-second loud buzzer ring (1 rich ring, not repeated loops)
+  const oscA = ctx.createOscillator();
+  oscA.type = 'sawtooth';
+  oscA.frequency.setValueAtTime(523.25, now);
 
-  // 10 urgent cycles x 0.50s = full 5.0 seconds loud kitchen POS buzzer
-  const cycles = 10;
-  for (let i = 0; i < cycles; i++) {
-    const cycleStart = now + i * 0.5;
+  const oscB = ctx.createOscillator();
+  oscB.type = 'square';
+  oscB.frequency.setValueAtTime(659.25, now);
 
-    const subPulses: { offset: number; duration: number; freqA: number; freqB: number }[] = [
-      { offset: 0, duration: 0.19, freqA: 1046.5, freqB: 1567.98 },
-      { offset: 0.21, duration: 0.19, freqA: 880, freqB: 1318.51 },
-    ];
+  const oscC = ctx.createOscillator();
+  oscC.type = 'triangle';
+  oscC.frequency.setValueAtTime(1046.5, now);
 
-    subPulses.forEach((pulse) => {
-      const startAt = cycleStart + pulse.offset;
-      const stopAt = startAt + pulse.duration;
+  oscA.connect(toneFilter);
+  oscB.connect(toneFilter);
+  oscC.connect(toneFilter);
 
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.001, startAt);
-      env.gain.exponentialRampToValueAtTime(0.9, startAt + 0.012);
-      env.gain.setValueAtTime(0.85, stopAt - 0.02);
-      env.gain.exponentialRampToValueAtTime(0.001, stopAt);
-      env.connect(toneFilter);
+  oscA.start(now);
+  oscB.start(now);
+  oscC.start(now);
 
-      // Layered square + sawtooth waves create an unmistakable loud commercial kitchen buzzer timbre
-      const oscA = ctx.createOscillator();
-      oscA.type = 'square';
-      oscA.frequency.setValueAtTime(pulse.freqA, startAt);
+  oscA.stop(stopAt + 0.02);
+  oscB.stop(stopAt + 0.02);
+  oscC.stop(stopAt + 0.02);
 
-      const oscB = ctx.createOscillator();
-      oscB.type = 'sawtooth';
-      oscB.frequency.setValueAtTime(pulse.freqB, startAt);
-
-      oscA.connect(env);
-      oscB.connect(env);
-
-      oscA.start(startAt);
-      oscB.start(startAt);
-      oscA.stop(stopAt + 0.015);
-      oscB.stop(stopAt + 0.015);
-
-      createdOscs.push(oscA, oscB);
-    });
-  }
-
-  activeOscillators = createdOscs;
+  activeOscillators = [oscA, oscB, oscC];
   notifyRingingState(true);
 
   if (typeof window !== 'undefined') {
@@ -213,13 +227,10 @@ export async function playOrderBuzzer(options?: {
     return 'muted';
   }
 
-  // Strong 5-second intermittent vibration pattern on supported mobile devices
+  // Single continuous vibration pulse for mobile alert
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
-      navigator.vibrate([
-        350, 150, 350, 150, 350, 150, 350, 150, 350, 150,
-        350, 150, 350, 150, 350, 150, 350, 150, 350,
-      ]);
+      navigator.vibrate(1200);
     } catch {
       // Ignore vibration permission failures
     }
@@ -241,11 +252,11 @@ export async function playOrderBuzzer(options?: {
   }
 
   const nowMs = Date.now();
-  if (!options?.force && nowMs - lastBuzzAt < 800) {
+  if (!options?.force && nowMs - lastBuzzAt < 1500) {
     return 'played';
   }
   lastBuzzAt = nowMs;
 
-  scheduleLoudFiveSecondBuzzer(ctx);
+  scheduleSingleLoudFiveSecondRing(ctx);
   return 'played';
 }

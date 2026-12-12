@@ -7,6 +7,8 @@ import {
   ChevronUp,
   ClipboardList,
   CreditCard,
+  ExternalLink,
+  MapPin,
   PackageCheck,
   Printer,
   Receipt,
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Order, OrderStatus, RestaurantSettings } from '../types';
 import { formatMoney, formatTimestamp } from '../utils/billing';
+import { getGoogleMapsPinUrl } from '../utils/deliveryLocation';
 import { cancelOrderByCustomer } from '../services/firestoreService';
 
 interface CustomerOrdersViewProps {
@@ -151,6 +154,29 @@ export function CustomerOrdersView({
                     {PAYMENT_LABELS[order.paymentStatus]}
                   </span>
                 </p>
+                {order.orderType === 'delivery' &&
+                  (order.deliveryAddress ||
+                    (typeof order.deliveryLat === 'number' &&
+                      typeof order.deliveryLng === 'number')) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-600">
+                      <MapPin className="w-3 h-3 text-[#FF5A1F] shrink-0" />
+                      {order.deliveryAddress && (
+                        <span className="line-clamp-1">{order.deliveryAddress}</span>
+                      )}
+                      {typeof order.deliveryLat === 'number' &&
+                        typeof order.deliveryLng === 'number' && (
+                          <a
+                            href={getGoogleMapsPinUrl(order.deliveryLat, order.deliveryLng)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-0.5 font-semibold text-[#FF5A1F] hover:underline shrink-0"
+                          >
+                            View Pin
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                    </div>
+                  )}
               </div>
             </div>
 

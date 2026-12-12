@@ -772,6 +772,20 @@ export async function createOrder(
     throw new Error('Cannot place an empty order.');
   }
 
+  const trimmedDeliveryAddress = clampStr(
+    payload.deliveryAddress || '',
+    FIELD_LIMITS.deliveryAddressMax
+  );
+  const hasValidCoords =
+    typeof payload.deliveryLat === 'number' &&
+    typeof payload.deliveryLng === 'number' &&
+    Number.isFinite(payload.deliveryLat) &&
+    Number.isFinite(payload.deliveryLng) &&
+    payload.deliveryLat >= -90 &&
+    payload.deliveryLat <= 90 &&
+    payload.deliveryLng >= -180 &&
+    payload.deliveryLng <= 180;
+
   try {
     await setDoc(doc(db, 'orders', id), {
       orderNumber: clampStr(payload.orderNumber, 32),
@@ -800,6 +814,13 @@ export async function createOrder(
             : 'pending'
           : 'pending',
       paymentRef: clampStr(payload.paymentRef, 120),
+      ...(trimmedDeliveryAddress ? { deliveryAddress: trimmedDeliveryAddress } : {}),
+      ...(hasValidCoords
+        ? {
+            deliveryLat: Number(payload.deliveryLat!.toFixed(6)),
+            deliveryLng: Number(payload.deliveryLng!.toFixed(6)),
+          }
+        : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

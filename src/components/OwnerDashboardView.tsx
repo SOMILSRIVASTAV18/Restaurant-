@@ -3,6 +3,7 @@ import {
   BarChart3,
   BellRing,
   Check,
+  ChevronDown,
   ChevronRight,
   Copy,
   Download,
@@ -10,6 +11,7 @@ import {
   ExternalLink,
   FolderPlus,
   ImagePlus,
+  MapPin,
   Palette,
   Plus,
   Printer,
@@ -24,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { DeliveryLocationMap } from './DeliveryLocationMap';
 import { DishImageUploader } from './DishImageUploader';
 import { DishVisual } from './DishVisual';
 import {
@@ -43,6 +46,7 @@ import {
   TableZone,
 } from '../types';
 import { formatMoney, formatTimestamp, getEffectivePrice } from '../utils/billing';
+import { getGoogleMapsPinUrl } from '../utils/deliveryLocation';
 import {
   playOrderBuzzer,
   stopOrderBuzzer,
@@ -135,6 +139,7 @@ export function OwnerDashboardView({
     onTabChange?.(next);
   };
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [showCompletedOrders, setShowCompletedOrders] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
@@ -698,6 +703,24 @@ export function OwnerDashboardView({
   const selectedOrder = useMemo(
     () => (selectedOrderId ? orders.find((o) => o.id === selectedOrderId) || null : null),
     [orders, selectedOrderId]
+  );
+
+  const newOrders = useMemo(
+    () => orders.filter((o) => o.status === 'placed'),
+    [orders]
+  );
+
+  const processingOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) => o.status === 'preparing' || o.status === 'ready' || o.status === 'served'
+      ),
+    [orders]
+  );
+
+  const completedOrders = useMemo(
+    () => orders.filter((o) => o.status === 'completed' || o.status === 'cancelled'),
+    [orders]
   );
 
   const handleOrderStatusChange = async (order: Order, nextStatus: OrderStatus) => {
@@ -2373,64 +2396,152 @@ export function OwnerDashboardView({
             </div>
           ) : (
             <div className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
-              <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-2xl overflow-hidden divide-y divide-zinc-100">
-                <div className="grid grid-cols-12 items-center gap-2 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                  <span className="col-span-4">Order ID</span>
-                  <span className="col-span-4">Payment</span>
-                  <span className="col-span-4 text-right">Total</span>
-                </div>
-
-                {orders.map((order) => {
-                  const paymentBadge =
-                    order.paymentStatus === 'paid'
-                      ? 'Paid'
-                      : order.paymentStatus === 'awaiting_verification'
-                        ? 'Verify'
-                        : 'Due';
-                  const isSelected = selectedOrder?.id === order.id;
-
-                  return (
-                    <button
-                      key={order.id}
-                      type="button"
-                      onClick={() => setSelectedOrderId(order.id)}
-                      className={`w-full grid grid-cols-12 items-center gap-2 px-4 py-3.5 text-left hover:bg-zinc-50 active:bg-zinc-100/70 transition-colors cursor-pointer ${
-                        isSelected ? 'lg:bg-orange-50/70' : ''
-                      }`}
-                    >
-                      <div className="col-span-4 min-w-0">
-                        <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 truncate block">
-                          #{order.orderNumber}
-                        </span>
-                      </div>
-
-                      <div className="col-span-4 min-w-0 flex items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
-                            order.paymentStatus === 'paid'
-                              ? 'bg-emerald-50 text-[#22A447]'
-                              : order.paymentStatus === 'awaiting_verification'
-                                ? 'bg-orange-50 text-[#FF5A1F]'
-                                : 'bg-[#F5F5F7] text-zinc-700'
-                          }`}
-                        >
-                          {paymentBadge}
-                        </span>
-                      </div>
-
-                      <div className="col-span-4 flex items-center justify-end gap-1.5">
-                        <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 tabular-nums">
-                          {formatMoney(order.totalAmount, cur)}
-                        </span>
-                        <ChevronRight
-                          className={`w-4 h-4 shrink-0 ${
-                            isSelected ? 'text-[#FF5A1F]' : 'text-zinc-400'
+              <div className="lg:col-span-5 space-y-4">
+                {(
+                  [
+                    {
+                      key: 'new',
+                      title: 'New Orders',
+                      list: newOrders,
+                      emptyText: 'No new orders waiting',
+                      badgeClass: 'bg-orange-50 text-[#FF5A1F]',
+                      collapsible: false,
+                      expanded: true,
+                      onToggle: undefined,
+                    },
+                    {
+                      key: 'processing',
+                      title: 'Processing Orders',
+                      list: processingOrders,
+                      emptyText: 'No orders currently processing',
+                      badgeClass: 'bg-zinc-900 text-white',
+                      collapsible: false,
+                      expanded: true,
+                      onToggle: undefined,
+                    },
+                    {
+                      key: 'completed',
+                      title: 'Completed Orders',
+                      list: completedOrders,
+                      emptyText: 'No completed orders yet',
+                      badgeClass: 'bg-emerald-50 text-[#22A447]',
+                      collapsible: true,
+                      expanded: showCompletedOrders,
+                      onToggle: () => setShowCompletedOrders((prev) => !prev),
+                    },
+                  ] as const
+                ).map((group) => (
+                  <div
+                    key={group.key}
+                    className="bg-white border border-zinc-200 rounded-2xl overflow-hidden"
+                  >
+                    {group.collapsible ? (
+                      <button
+                        type="button"
+                        onClick={group.onToggle}
+                        aria-expanded={group.expanded}
+                        className="w-full px-4 py-3 flex items-center justify-between gap-2 bg-zinc-50/70 hover:bg-zinc-100/70 transition-colors cursor-pointer text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs sm:text-sm font-bold text-zinc-950">
+                            {group.title}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${group.badgeClass}`}
+                          >
+                            {group.list.length}
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={`w-4 h-4 text-zinc-500 transition-transform ${
+                            group.expanded ? 'rotate-180' : ''
                           }`}
                         />
+                      </button>
+                    ) : (
+                      <div className="px-4 py-3 flex items-center justify-between gap-2 bg-zinc-50/70 border-b border-zinc-100">
+                        <span className="text-xs sm:text-sm font-bold text-zinc-950">
+                          {group.title}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${group.badgeClass}`}
+                        >
+                          {group.list.length}
+                        </span>
                       </div>
-                    </button>
-                  );
-                })}
+                    )}
+
+                    {group.expanded && (
+                      <div className="divide-y divide-zinc-100">
+                        {group.list.length === 0 ? (
+                          <p className="px-4 py-4 text-xs text-zinc-500 text-center">
+                            {group.emptyText}
+                          </p>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-12 items-center gap-2 px-4 py-2 bg-zinc-50/40 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                              <span className="col-span-4">Order ID</span>
+                              <span className="col-span-4">Payment</span>
+                              <span className="col-span-4 text-right">Total</span>
+                            </div>
+
+                            {group.list.map((order) => {
+                              const paymentBadge =
+                                order.paymentStatus === 'paid'
+                                  ? 'Paid'
+                                  : order.paymentStatus === 'awaiting_verification'
+                                    ? 'Verify'
+                                    : 'Due';
+                              const isSelected = selectedOrder?.id === order.id;
+
+                              return (
+                                <button
+                                  key={order.id}
+                                  type="button"
+                                  onClick={() => setSelectedOrderId(order.id)}
+                                  className={`w-full grid grid-cols-12 items-center gap-2 px-4 py-3.5 text-left hover:bg-zinc-50 active:bg-zinc-100/70 transition-colors cursor-pointer ${
+                                    isSelected ? 'lg:bg-orange-50/70' : ''
+                                  }`}
+                                >
+                                  <div className="col-span-4 min-w-0">
+                                    <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 truncate block">
+                                      #{order.orderNumber}
+                                    </span>
+                                  </div>
+
+                                  <div className="col-span-4 min-w-0 flex items-center gap-1.5">
+                                    <span
+                                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                                        order.paymentStatus === 'paid'
+                                          ? 'bg-emerald-50 text-[#22A447]'
+                                          : order.paymentStatus === 'awaiting_verification'
+                                            ? 'bg-orange-50 text-[#FF5A1F]'
+                                            : 'bg-[#F5F5F7] text-zinc-700'
+                                      }`}
+                                    >
+                                      {paymentBadge}
+                                    </span>
+                                  </div>
+
+                                  <div className="col-span-4 flex items-center justify-end gap-1.5">
+                                    <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 tabular-nums">
+                                      {formatMoney(order.totalAmount, cur)}
+                                    </span>
+                                    <ChevronRight
+                                      className={`w-4 h-4 shrink-0 ${
+                                        isSelected ? 'text-[#FF5A1F]' : 'text-zinc-400'
+                                      }`}
+                                    />
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
 
               {/* Desktop Sticky Order Details Panel */}
@@ -2483,6 +2594,60 @@ export function OwnerDashboardView({
                           {selectedOrder.status}
                         </span>
                       </div>
+
+                      {selectedOrder.orderType === 'delivery' && (
+                        <div className="p-4 rounded-2xl border border-orange-200/80 bg-orange-50/40 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <MapPin className="w-4 h-4 text-[#FF5A1F] shrink-0" />
+                              <p className="text-xs font-bold text-zinc-950">Delivery Location</p>
+                            </div>
+                            {typeof selectedOrder.deliveryLat === 'number' &&
+                              typeof selectedOrder.deliveryLng === 'number' && (
+                                <a
+                                  href={getGoogleMapsPinUrl(
+                                    selectedOrder.deliveryLat,
+                                    selectedOrder.deliveryLng
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold shrink-0"
+                                >
+                                  Open in Maps
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                          </div>
+
+                          {selectedOrder.deliveryAddress && (
+                            <p className="text-xs text-zinc-800 leading-relaxed">
+                              {selectedOrder.deliveryAddress}
+                            </p>
+                          )}
+
+                          {typeof selectedOrder.deliveryLat === 'number' &&
+                          typeof selectedOrder.deliveryLng === 'number' ? (
+                            <div className="space-y-1.5">
+                              <DeliveryLocationMap
+                                lat={selectedOrder.deliveryLat}
+                                lng={selectedOrder.deliveryLng}
+                                interactive={false}
+                                heightClass="h-44"
+                              />
+                              <p className="text-[11px] font-mono text-zinc-500">
+                                GPS: {selectedOrder.deliveryLat.toFixed(6)},{' '}
+                                {selectedOrder.deliveryLng.toFixed(6)}
+                              </p>
+                            </div>
+                          ) : (
+                            !selectedOrder.deliveryAddress && (
+                              <p className="text-xs text-zinc-500">
+                                No map pin or address was attached to this delivery order.
+                              </p>
+                            )
+                          )}
+                        </div>
+                      )}
 
                       <div className="space-y-2">
                         <p className="text-xs font-bold text-zinc-500">
@@ -2711,6 +2876,61 @@ export function OwnerDashboardView({
                   {selectedOrder.status}
                 </span>
               </div>
+
+              {/* Delivery Location (Map Pin & Address) */}
+              {selectedOrder.orderType === 'delivery' && (
+                <div className="p-3.5 rounded-2xl border border-orange-200/80 bg-orange-50/40 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <MapPin className="w-4 h-4 text-[#FF5A1F] shrink-0" />
+                      <p className="text-xs font-bold text-zinc-950">Delivery Location</p>
+                    </div>
+                    {typeof selectedOrder.deliveryLat === 'number' &&
+                      typeof selectedOrder.deliveryLng === 'number' && (
+                        <a
+                          href={getGoogleMapsPinUrl(
+                            selectedOrder.deliveryLat,
+                            selectedOrder.deliveryLng
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold shrink-0"
+                        >
+                          Open in Maps
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                  </div>
+
+                  {selectedOrder.deliveryAddress && (
+                    <p className="text-xs text-zinc-800 leading-relaxed">
+                      {selectedOrder.deliveryAddress}
+                    </p>
+                  )}
+
+                  {typeof selectedOrder.deliveryLat === 'number' &&
+                  typeof selectedOrder.deliveryLng === 'number' ? (
+                    <div className="space-y-1">
+                      <DeliveryLocationMap
+                        lat={selectedOrder.deliveryLat}
+                        lng={selectedOrder.deliveryLng}
+                        interactive={false}
+                        heightClass="h-40"
+                      />
+                      <p className="text-[11px] font-mono text-zinc-500">
+                        GPS: {selectedOrder.deliveryLat.toFixed(6)},{' '}
+                        {selectedOrder.deliveryLng.toFixed(6)}
+                      </p>
+                    </div>
+                  ) : (
+                    !selectedOrder.deliveryAddress && (
+                      <p className="text-xs text-zinc-500">
+                        No map pin or address attached to this order.
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
 
               {/* Full Item Details */}
               <div className="space-y-2">

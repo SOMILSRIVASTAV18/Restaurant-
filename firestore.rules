@@ -187,7 +187,9 @@ service cloud.firestore {
           'orderNumber', 'customerId', 'guestToken', 'customerName', 'customerEmail', 'customerPhone',
           'orderType', 'tableId', 'tableNumber', 'items', 'notes', 'offerCode',
           'subtotal', 'discountAmount', 'taxAmount', 'serviceChargeAmount', 'totalAmount',
-          'status', 'paymentMethod', 'paymentStatus', 'paymentRef', 'createdAt', 'updatedAt'
+          'status', 'paymentMethod', 'paymentStatus', 'paymentRef',
+          'deliveryAddress', 'deliveryLat', 'deliveryLng',
+          'createdAt', 'updatedAt'
         ])
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 32
         && isValidId(data.customerId)
@@ -211,6 +213,9 @@ service cloud.firestore {
         && data.paymentMethod in ['upi', 'card', 'counter', 'table']
         && data.paymentStatus in ['pending', 'awaiting_verification', 'paid']
         && data.paymentRef is string && data.paymentRef.size() <= 120
+        && (!('deliveryAddress' in data) || (data.deliveryAddress is string && data.deliveryAddress.size() <= 300))
+        && (!('deliveryLat' in data) || (data.deliveryLat is number && data.deliveryLat >= -90 && data.deliveryLat <= 90))
+        && (!('deliveryLng' in data) || (data.deliveryLng is number && data.deliveryLng >= -180 && data.deliveryLng <= 180))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

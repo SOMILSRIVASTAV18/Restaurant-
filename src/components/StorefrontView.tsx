@@ -5,7 +5,10 @@ import {
   ChevronRight,
   Clock,
   Coffee,
+  Crosshair,
   Flame,
+  Loader2,
+  MapPin,
   Minus,
   Pizza,
   Plus,
@@ -21,6 +24,7 @@ import {
 import {
   CartItem,
   DiningTable,
+  FIELD_LIMITS,
   MenuCategoryDoc,
   MenuCustomization,
   MenuItem,
@@ -30,8 +34,10 @@ import {
   PaymentMethod,
   RestaurantSettings,
 } from '../types';
+import { DeliveryLocationMap } from './DeliveryLocationMap';
 import { DishVisual } from './DishVisual';
 import { calculateBill, formatMoney, getEffectivePrice } from '../utils/billing';
+import { requestBrowserLocation, reverseGeocodeLocation } from '../utils/deliveryLocation';
 import {
   addGuestOrderId,
   createOrder,
@@ -135,6 +141,13 @@ export function StorefrontView({
     diningMode === 'table' ? 'dine-in' : diningMode === 'delivery' ? 'delivery' : 'takeaway';
   const [appliedOffer, setAppliedOffer] = useState<Offer | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryLat, setDeliveryLat] = useState<number | null>(null);
+  const [deliveryLng, setDeliveryLng] = useState<number | null>(null);
+  const [locatingDelivery, setLocatingDelivery] = useState(false);
+  const [deliveryLocError, setDeliveryLocError] = useState('');
+  const deliveryAddressEditedRef = useRef(false);
+  const autoLocatedRef = useRef(false);
   const [placing, setPlacing] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [publishingStarter, setPublishingStarter] = useState(false);
@@ -157,6 +170,53 @@ export function StorefrontView({
       setPaymentMethod('upi');
     }
   }, [diningMode, paymentMethod]);
+
+  const handleDetectDeliveryLocation = async (silent = false) => {
+    setLocatingDelivery(true);
+    if (!silent) {
+      setDeliveryLocError('');
+      setCheckoutError('');
+    }
+    try {
+      const loc = await requestBrowserLocation();
+      setDeliveryLat(loc.lat);
+      setDeliveryLng(loc.lng);
+      setDeliveryLocError('');
+      const resolvedAddr = await reverseGeocodeLocation(loc.lat, loc.lng);
+      if (resolvedAddr && (!deliveryAddressEditedRef.current || !deliveryAddress.trim())) {
+        setDeliveryAddress(resolvedAddr);
+      }
+    } catch (err) {
+      if (!silent) {
+        setDeliveryLocError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to detect GPS location. Tap the map to drop your pin.'
+        );
+      }
+    } finally {
+      setLocatingDelivery(false);
+    }
+  };
+
+  const handleMapPinChange = async (lat: number, lng: number) => {
+    setDeliveryLat(lat);
+    setDeliveryLng(lng);
+    setDeliveryLocError('');
+    setCheckoutError('');
+    const resolvedAddr = await reverseGeocodeLocation(lat, lng);
+    if (resolvedAddr && (!deliveryAddressEditedRef.current || !deliveryAddress.trim())) {
+      setDeliveryAddress(resolvedAddr);
+    }
+  };
+
+  // Automatically request current GPS location once when opening Cart in Delivery mode
+  useEffect(() => {
+    if (cartOpen && diningMode === 'delivery' && deliveryLat === null && !autoLocatedRef.current) {
+      autoLocatedRef.current = true;
+      void handleDetectDeliveryLocation(true);
+    }
+  }, [cartOpen, diningMode, deliveryLat]);
 
   // Keep cart item prices, sizes & availability synced with live Firestore menu updates
   useEffect(() => {
@@ -439,6 +499,17 @@ export function StorefrontView({
       return;
     }
 
+    if (
+      orderType === 'delivery' &&
+      (deliveryLat === null || deliveryLng === null) &&
+      !deliveryAddress.trim()
+    ) {
+      setCheckoutError(
+        'Please share your map location or enter your delivery address before placing the order.'
+      );
+      return;
+    }
+
     setPlacing(true);
     try {
       const guestToken = getOrCreateGuestToken();
@@ -504,6 +575,14 @@ export function StorefrontView({
             : paymentMethod === 'table'
               ? 'PAY-AT-TABLE'
               : '',
+        ...(orderType === 'delivery'
+          ? {
+              deliveryAddress: deliveryAddress.trim().slice(0, FIELD_LIMITS.deliveryAddressMax),
+              ...(deliveryLat !== null && deliveryLng !== null
+                ? { deliveryLat, deliveryLng }
+                : {}),
+            }
+          : {}),
       };
 
       const orderId = await createOrder(payload);
@@ -1707,6 +1786,80 @@ export function StorefrontView({
                       </button>
                     </div>
                   </div>
+
+                  {/* Delivery Map Location & Address (Only when orderType is delivery) */}
+                  {orderType === 'delivery' && (
+                    <div className="space-y-2.5 p-3.5 rounded-2xl border border-zinc-200/80 bg-[#FAFAFA]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <MapPin className="w-4 h-4 text-[#FF5A1F] shrink-0" />
+                          <p className="text-sm font-bold text-zinc-950">Delivery Location</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={locatingDelivery}
+                          onClick={() => void handleDetectDeliveryLocation(false)}
+                          className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-950 hover:bg-zinc-800 disabled:opacity-60 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                        >
+                          {locatingDelivery ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Crosshair className="w-3.5 h-3.5" />
+                          )}
+                          {locatingDelivery
+                            ? 'Locating...'
+                            : deliveryLat !== null
+                              ? 'Refresh GPS'
+                              : 'Use Current Location'}
+                        </button>
+                      </div>
+
+                      <DeliveryLocationMap
+                        lat={deliveryLat}
+                        lng={deliveryLng}
+                        interactive={true}
+                        onLocationChange={(lat, lng) => void handleMapPinChange(lat, lng)}
+                        heightClass="h-44"
+                      />
+
+                      {deliveryLat !== null && deliveryLng !== null && (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-600">
+                          <span className="font-mono truncate">
+                            Pin: {deliveryLat.toFixed(5)}, {deliveryLng.toFixed(5)}
+                          </span>
+                          <span className="text-zinc-500 shrink-0">Tap or drag pin</span>
+                        </div>
+                      )}
+
+                      {deliveryLocError && (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                          {deliveryLocError}
+                        </p>
+                      )}
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="delivery-address-input"
+                          className="block text-[11px] font-semibold text-zinc-700"
+                        >
+                          Address / House No. &amp; Landmark
+                        </label>
+                        <textarea
+                          id="delivery-address-input"
+                          rows={2}
+                          value={deliveryAddress}
+                          maxLength={FIELD_LIMITS.deliveryAddressMax}
+                          onChange={(e) => {
+                            deliveryAddressEditedRef.current = e.target.value.trim().length > 0;
+                            setDeliveryAddress(e.target.value);
+                            setCheckoutError('');
+                          }}
+                          placeholder="Flat / House number, street, nearby landmark..."
+                          className="w-full px-3 py-2 text-xs bg-white border border-zinc-200 focus:border-[#FF5A1F] rounded-xl focus:outline-none resize-none"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Quick Offer Strip */}
                   {activeOffers.length > 0 && (
