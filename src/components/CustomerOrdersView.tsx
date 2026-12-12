@@ -142,7 +142,9 @@ export function CustomerOrdersView({
                         <p className="text-[11px] text-zinc-500">
                           {order.orderType === 'dine-in'
                             ? `Table ${order.tableNumber || ''}`
-                            : 'Takeaway'}{' '}
+                            : order.orderType === 'delivery'
+                              ? 'Delivery'
+                              : 'Pickup'}{' '}
                           ·{' '}
                           <span
                             className={`font-semibold ${

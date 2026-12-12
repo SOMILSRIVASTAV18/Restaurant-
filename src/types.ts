@@ -66,6 +66,7 @@ export interface RestaurantSettings {
   openingHours: string;
   receiptFooter: string;
   logoUrl?: string;
+  pickupEnabled?: boolean;
   deliveryEnabled?: boolean;
   updatedAt?: Timestamp;
 }
@@ -74,6 +75,7 @@ export interface MenuCategoryDoc {
   id: string;
   name: string;
   sortOrder: number;
+  imageKey?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -121,6 +123,7 @@ export interface Offer {
   minOrderAmount: number;
   active: boolean;
   imageKey?: string;
+  bgColor?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -153,7 +156,7 @@ export interface Order {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-  orderType: 'dine-in' | 'takeaway';
+  orderType: 'dine-in' | 'takeaway' | 'delivery';
   tableId: string;
   tableNumber: string;
   items: OrderItemLine[];

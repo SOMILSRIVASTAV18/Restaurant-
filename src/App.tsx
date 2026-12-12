@@ -82,7 +82,7 @@ function RestaurantWorkspace() {
     const params = new URLSearchParams(window.location.search);
     return (params.get('table') || params.get('code') || '').trim();
   });
-  const [entryMode, setEntryMode] = useState<'pending' | 'table' | 'takeaway'>('pending');
+  const [entryMode, setEntryMode] = useState<'pending' | 'table' | 'takeaway' | 'delivery'>('pending');
   const [lockedTableId, setLockedTableId] = useState<string>('');
   const [entryError, setEntryError] = useState<string>('');
   const [redirectToStaffAfterLogin, setRedirectToStaffAfterLogin] = useState(false);
@@ -191,7 +191,9 @@ function RestaurantWorkspace() {
       setLockedTableId('');
       setEntryMode('pending');
       setEntryError(
-        `Table "${pendingUrlTableParam}" was not found. Scan a valid table QR or choose Pickup / Takeaway.`
+        liveSettings?.pickupEnabled !== false || liveSettings?.deliveryEnabled !== false
+          ? `Table "${pendingUrlTableParam}" was not found. Scan a valid table QR or choose an available order channel.`
+          : `Table "${pendingUrlTableParam}" was not found. Scan a valid table QR or enter a valid table code.`
       );
       if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
@@ -201,7 +203,7 @@ function RestaurantWorkspace() {
       }
     }
     setPendingUrlTableParam('');
-  }, [tablesLoaded, pendingUrlTableParam, tables]);
+  }, [tablesLoaded, pendingUrlTableParam, tables, liveSettings]);
 
   const lockedTable = useMemo(
     () => (entryMode === 'table' ? tables.find((t) => t.id === lockedTableId) || null : null),
@@ -217,13 +219,19 @@ function RestaurantWorkspace() {
     }
   }, [tablesLoaded, entryMode, lockedTableId, lockedTable]);
 
-  // If admin disables delivery/takeaway live while a customer is in takeaway mode, return to gate
+  // If admin disables pickup or delivery live while a customer is in that mode, return to gate
   useEffect(() => {
-    if (liveSettings && liveSettings.deliveryEnabled === false && entryMode === 'takeaway') {
+    if (!liveSettings) return;
+    if (liveSettings.pickupEnabled === false && entryMode === 'takeaway') {
       setCartOpen(false);
       setLockedTableId('');
       setEntryMode('pending');
-      setEntryError('Pickup & delivery ordering is currently disabled. Please scan or enter your table code.');
+      setEntryError('Pickup ordering is currently disabled. Please choose another available channel.');
+    } else if (liveSettings.deliveryEnabled === false && entryMode === 'delivery') {
+      setCartOpen(false);
+      setLockedTableId('');
+      setEntryMode('pending');
+      setEntryError('Delivery ordering is currently disabled. Please choose another available channel.');
     }
   }, [liveSettings, entryMode]);
 
@@ -331,6 +339,12 @@ function RestaurantWorkspace() {
           setEntryError('');
           setView('storefront');
         }}
+        onSelectDelivery={() => {
+          setLockedTableId('');
+          setEntryMode('delivery');
+          setEntryError('');
+          setView('storefront');
+        }}
         onStaffLogin={() => {
           setRedirectToStaffAfterLogin(true);
           signInWithGoogle();
@@ -355,7 +369,7 @@ function RestaurantWorkspace() {
               <img
                 src={settings.logoUrl}
                 alt={settings.restaurantName}
-                className="w-8 h-8 rounded-xl object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
+                className="h-8 w-auto max-w-[120px] object-contain shrink-0"
               />
             )}
             <span className="truncate">{settings.restaurantName}</span>
@@ -464,7 +478,13 @@ function RestaurantWorkspace() {
             categories={categories}
             menuItems={menuItems}
             offers={offers}
-            diningMode={entryMode === 'takeaway' ? 'takeaway' : 'table'}
+            diningMode={
+              entryMode === 'delivery'
+                ? 'delivery'
+                : entryMode === 'takeaway'
+                  ? 'takeaway'
+                  : 'table'
+            }
             lockedTable={lockedTable}
             onChangeDiningMode={exitToEntryGate}
             isSamplePreview={isSamplePreview}

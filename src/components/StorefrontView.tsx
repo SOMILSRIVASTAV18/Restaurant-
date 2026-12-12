@@ -11,6 +11,7 @@ import {
   Search,
   SlidersHorizontal,
   Store,
+  Truck,
   Utensils,
   UtensilsCrossed,
   X,
@@ -45,7 +46,7 @@ interface StorefrontViewProps {
   categories: MenuCategoryDoc[];
   menuItems: MenuItem[];
   offers: Offer[];
-  diningMode: 'table' | 'takeaway';
+  diningMode: 'table' | 'takeaway' | 'delivery';
   lockedTable: DiningTable | null;
   onChangeDiningMode: () => void;
   isSamplePreview: boolean;
@@ -69,6 +70,15 @@ function getCategoryIcon(name: string) {
     return Flame;
   if (lower.includes('dessert') || lower.includes('sweet')) return UtensilsCrossed;
   return Utensils;
+}
+
+function isLightHexColor(hex: string): boolean {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.slice(1) : 'FF5A1F';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.68;
 }
 
 export function StorefrontView({
@@ -99,6 +109,7 @@ export function StorefrontView({
   const [vegOnly, setVegOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeOfferSlide, setActiveOfferSlide] = useState(0);
+  const [offerPaused, setOfferPaused] = useState(false);
 
   // Dish Detail, Size & Customization Sheet
   const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
@@ -110,7 +121,8 @@ export function StorefrontView({
   const [confirmRemoveItem, setConfirmRemoveItem] = useState<CartItem | null>(null);
 
   // Checkout states (Cart ONLY shows Order Details + Payment Options)
-  const orderType: 'dine-in' | 'takeaway' = diningMode === 'table' ? 'dine-in' : 'takeaway';
+  const orderType: 'dine-in' | 'takeaway' | 'delivery' =
+    diningMode === 'table' ? 'dine-in' : diningMode === 'delivery' ? 'delivery' : 'takeaway';
   const [appliedOffer, setAppliedOffer] = useState<Offer | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [placing, setPlacing] = useState(false);
@@ -120,9 +132,18 @@ export function StorefrontView({
   const cur = settings.currencySymbol;
   const activeOffers = useMemo(() => offers.filter((o) => o.active), [offers]);
 
+  // Auto-scroll Exclusive Offers banner on Home screen
+  useEffect(() => {
+    if (activeMode !== 'home' || activeOffers.length <= 1 || offerPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveOfferSlide((prev) => (prev + 1) % activeOffers.length);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [activeMode, activeOffers.length, offerPaused]);
+
   // Pay at Table is only valid when dining at a table
   useEffect(() => {
-    if (diningMode === 'takeaway' && paymentMethod === 'table') {
+    if (diningMode !== 'table' && paymentMethod === 'table') {
       setPaymentMethod('upi');
     }
   }, [diningMode, paymentMethod]);
@@ -179,6 +200,11 @@ export function StorefrontView({
     const fromItems = menuItems.map((m) => m.category);
     return Array.from(new Set([...fromDocs, ...fromItems])).filter(Boolean);
   }, [categories, menuItems]);
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.name, c])),
+    [categories]
+  );
 
   // Scroll to requested category when entering Menu view from a category chip
   useEffect(() => {
@@ -425,7 +451,9 @@ export function StorefrontView({
         paymentStatus: 'pending',
         paymentRef:
           paymentMethod === 'counter'
-            ? 'PAY-AT-COUNTER'
+            ? orderType === 'delivery'
+              ? 'PAY-ON-DELIVERY'
+              : 'PAY-AT-COUNTER'
             : paymentMethod === 'table'
               ? 'PAY-AT-TABLE'
               : '',
@@ -544,83 +572,127 @@ export function StorefrontView({
       {activeMode === 'home' ? (
         <>
           {/* Exclusive Offers Banner */}
-          {currentOffer && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base sm:text-lg font-bold text-zinc-950">Exclusive Offers</h2>
-                {appliedOffer && (
-                  <button
-                    type="button"
-                    onClick={() => setAppliedOffer(null)}
-                    className="text-xs font-semibold text-[#FF5A1F] hover:underline cursor-pointer"
-                  >
-                    Clear ({appliedOffer.code})
-                  </button>
-                )}
-              </div>
+          {currentOffer && (() => {
+            const offerBgHex =
+              currentOffer.bgColor && /^#[0-9a-fA-F]{6}$/.test(currentOffer.bgColor)
+                ? currentOffer.bgColor
+                : '#FF5A1F';
+            const offerLightBg = isLightHexColor(offerBgHex);
+            const offerVisualKey = currentOffer.imageKey || promoDish?.imageKey || '';
 
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF5A1F] to-[#FF7843] text-white p-5 sm:p-6 flex items-center justify-between gap-4 shadow-sm">
-                <div className="space-y-2 z-10 min-w-0 max-w-[64%]">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-semibold">
-                      {currentOffer.code}
-                    </span>
-                    {currentOffer.minOrderAmount > 0 && (
-                      <span className="text-[11px] text-white/90 font-medium">
-                        Min {formatMoney(currentOffer.minOrderAmount, cur)}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="text-lg sm:text-xl font-bold leading-snug">
-                    {currentOffer.title}
-                  </h3>
-                  <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums">
-                    {currentOffer.discountType === 'percent'
-                      ? `Up to ${currentOffer.discountValue}%`
-                      : `Flat ${formatMoney(currentOffer.discountValue, cur)}`}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAppliedOffer(currentOffer);
-                      setCartOpen(true);
-                    }}
-                    className="min-h-[38px] px-5 py-1.5 bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold rounded-full transition-colors cursor-pointer"
-                  >
-                    {appliedOffer?.id === currentOffer.id ? 'Applied' : 'Apply Offer'}
-                  </button>
-                </div>
-
-                {(currentOffer.imageKey || promoDish) && (
-                  <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full overflow-hidden border-4 border-white/25 shrink-0 bg-white/10 shadow-md">
-                    <DishVisual
-                      imageKey={currentOffer.imageKey || promoDish?.imageKey || ''}
-                      name={currentOffer.imageKey ? currentOffer.title : promoDish?.name || 'Special Offer'}
-                      category={currentOffer.imageKey ? 'Offer' : promoDish?.category || 'Offer'}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {activeOffers.length > 1 && (
-                <div className="flex items-center justify-center gap-1.5">
-                  {activeOffers.map((of, idx) => (
+            return (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base sm:text-lg font-bold text-zinc-950">Exclusive Offers</h2>
+                  {appliedOffer && (
                     <button
-                      key={of.id}
                       type="button"
-                      onClick={() => setActiveOfferSlide(idx)}
-                      aria-label={`View offer ${of.title}`}
-                      className={`h-2 rounded-full transition-all cursor-pointer ${
-                        idx === activeOfferSlide % activeOffers.length
-                          ? 'w-5 bg-[#FF5A1F]'
-                          : 'w-2 bg-zinc-300'
-                      }`}
-                    />
-                  ))}
+                      onClick={() => setAppliedOffer(null)}
+                      className="text-xs font-semibold text-[#FF5A1F] hover:underline cursor-pointer"
+                    >
+                      Clear ({appliedOffer.code})
+                    </button>
+                  )}
                 </div>
-              )}
-            </section>
-          )}
+
+                <div
+                  style={{ backgroundColor: offerBgHex }}
+                  onMouseEnter={() => setOfferPaused(true)}
+                  onMouseLeave={() => setOfferPaused(false)}
+                  onTouchStart={() => setOfferPaused(true)}
+                  onTouchEnd={() => setOfferPaused(false)}
+                  className={`relative overflow-hidden rounded-3xl p-5 sm:p-7 min-h-[172px] sm:min-h-[192px] flex items-center justify-between shadow-sm transition-colors duration-300 ${
+                    offerLightBg ? 'text-zinc-950 border border-zinc-200/80' : 'text-white'
+                  }`}
+                >
+                  {offerVisualKey && (() => {
+                    const isPngGraphic = offerVisualKey.startsWith('data:image/png;base64,');
+                    return (
+                      <div className="pointer-events-none absolute inset-y-0 right-0 w-[58%] sm:w-[52%] overflow-hidden flex items-center justify-end">
+                        <DishVisual
+                          imageKey={offerVisualKey}
+                          name={
+                            currentOffer.imageKey
+                              ? currentOffer.title
+                              : promoDish?.name || 'Special Offer'
+                          }
+                          category={
+                            currentOffer.imageKey ? 'Offer' : promoDish?.category || 'Offer'
+                          }
+                          className={isPngGraphic ? '!object-contain object-right p-2 sm:p-4' : ''}
+                        />
+                        <div
+                          className="absolute inset-0"
+                          style={{
+                            background: isPngGraphic
+                              ? `linear-gradient(90deg, ${offerBgHex} 0%, ${offerBgHex}66 20%, transparent 48%)`
+                              : `linear-gradient(90deg, ${offerBgHex} 0%, ${offerBgHex}E0 32%, ${offerBgHex}40 68%, transparent 100%)`,
+                          }}
+                        />
+                      </div>
+                    );
+                  })()}
+
+                  <div className="relative z-10 space-y-2 min-w-0 max-w-[68%] sm:max-w-[60%]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          offerLightBg ? 'bg-zinc-950/10 text-zinc-900' : 'bg-white/20 text-white'
+                        }`}
+                      >
+                        {currentOffer.code}
+                      </span>
+                      {currentOffer.minOrderAmount > 0 && (
+                        <span
+                          className={`text-[11px] font-medium ${
+                            offerLightBg ? 'text-zinc-700' : 'text-white/90'
+                          }`}
+                        >
+                          Min {formatMoney(currentOffer.minOrderAmount, cur)}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-lg sm:text-xl font-bold leading-snug">
+                      {currentOffer.title}
+                    </h3>
+                    <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums">
+                      {currentOffer.discountType === 'percent'
+                        ? `Up to ${currentOffer.discountValue}%`
+                        : `Flat ${formatMoney(currentOffer.discountValue, cur)}`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedOffer(currentOffer);
+                        setCartOpen(true);
+                      }}
+                      className="min-h-[38px] px-5 py-1.5 bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold rounded-full transition-colors cursor-pointer"
+                    >
+                      {appliedOffer?.id === currentOffer.id ? 'Applied' : 'Apply Offer'}
+                    </button>
+                  </div>
+                </div>
+
+                {activeOffers.length > 1 && (
+                  <div className="flex items-center justify-center gap-1.5">
+                    {activeOffers.map((of, idx) => (
+                      <button
+                        key={of.id}
+                        type="button"
+                        onClick={() => setActiveOfferSlide(idx)}
+                        aria-label={`View offer ${of.title}`}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          idx === activeOfferSlide % activeOffers.length
+                            ? 'w-5 bg-[#FF5A1F]'
+                            : 'w-2 bg-zinc-300'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {/* Explore Categories (Jumps straight into categorized Menu) */}
           <section className="space-y-3">
@@ -638,6 +710,7 @@ export function StorefrontView({
             <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
               {categoryNames.map((cat) => {
                 const Icon = getCategoryIcon(cat);
+                const catDoc = categoryMap.get(cat);
                 return (
                   <button
                     key={cat}
@@ -645,8 +718,16 @@ export function StorefrontView({
                     onClick={() => onSwitchToMenu(cat)}
                     className="min-h-[44px] inline-flex items-center gap-2 pl-2 pr-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-[#F5F5F7] text-zinc-800 hover:bg-orange-50 hover:text-[#FF5A1F]"
                   >
-                    <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-white text-[#FF5A1F]">
-                      <Icon className="w-3.5 h-3.5" />
+                    <span className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center shrink-0 bg-white text-[#FF5A1F] border border-zinc-100">
+                      {catDoc?.imageKey ? (
+                        <img
+                          src={catDoc.imageKey}
+                          alt={cat}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Icon className="w-4 h-4" />
+                      )}
                     </span>
                     <span>{cat}</span>
                   </button>
@@ -833,6 +914,7 @@ export function StorefrontView({
             {['All', ...categoryNames].map((cat) => {
               const active = selectedMenuCategory === cat;
               const Icon = cat === 'All' ? Utensils : getCategoryIcon(cat);
+              const catDoc = cat !== 'All' ? categoryMap.get(cat) : undefined;
               return (
                 <button
                   key={cat}
@@ -853,11 +935,19 @@ export function StorefrontView({
                   }`}
                 >
                   <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                    className={`w-6 h-6 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
                       active ? 'bg-white text-[#FF5A1F]' : 'bg-white text-zinc-700'
                     }`}
                   >
-                    <Icon className="w-3 h-3" />
+                    {catDoc?.imageKey ? (
+                      <img
+                        src={catDoc.imageKey}
+                        alt={cat}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Icon className="w-3 h-3" />
+                    )}
                   </span>
                   <span>{cat}</span>
                 </button>
@@ -884,10 +974,20 @@ export function StorefrontView({
             <div className="space-y-8">
               {groupedMenuByCategory.map(({ category, items: catItems }) => {
                 const anchorId = `menu-cat-${category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+                const catDoc = categoryMap.get(category);
                 return (
                   <div key={category} id={anchorId} className="space-y-3 scroll-mt-20">
                     <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
-                      <h2 className="text-base sm:text-lg font-bold text-zinc-950">{category}</h2>
+                      <div className="flex items-center gap-2">
+                        {catDoc?.imageKey && (
+                          <img
+                            src={catDoc.imageKey}
+                            alt={category}
+                            className="w-7 h-7 rounded-full object-cover border border-zinc-200 bg-white"
+                          />
+                        )}
+                        <h2 className="text-base sm:text-lg font-bold text-zinc-950">{category}</h2>
+                      </div>
                       <span className="text-xs font-medium text-zinc-500 tabular-nums">
                         {catItems.length} {catItems.length === 1 ? 'dish' : 'dishes'}
                       </span>
@@ -1088,17 +1188,17 @@ export function StorefrontView({
 
               {/* Restaurant Location Card */}
               <div className="flex items-center gap-3 p-3 bg-[#F5F5F7] rounded-2xl">
-                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 overflow-hidden p-1">
-                  {settings.logoUrl ? (
-                    <img
-                      src={settings.logoUrl}
-                      alt={settings.restaurantName}
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
+                {settings.logoUrl ? (
+                  <img
+                    src={settings.logoUrl}
+                    alt={settings.restaurantName}
+                    className="h-9 w-auto max-w-[84px] object-contain shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 overflow-hidden p-1">
                     <Store className="w-5 h-5 text-[#FF5A1F]" />
-                  )}
-                </div>
+                  </div>
+                )}
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-zinc-950 truncate">
                     {settings.restaurantName}
@@ -1403,20 +1503,28 @@ export function StorefrontView({
                         <div className="w-10 h-10 rounded-full bg-[#F5F5F7] flex items-center justify-center shrink-0">
                           {orderType === 'dine-in' ? (
                             <Utensils className="w-4 h-4 text-[#FF5A1F]" />
+                          ) : orderType === 'delivery' ? (
+                            <Truck className="w-4 h-4 text-[#FF5A1F]" />
                           ) : (
                             <Store className="w-4 h-4 text-[#FF5A1F]" />
                           )}
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-zinc-950">
-                            {orderType === 'dine-in' ? 'Dine-In (This Table Only)' : 'Pickup / Takeaway'}
+                            {orderType === 'dine-in'
+                              ? 'Dine-In (This Table Only)'
+                              : orderType === 'delivery'
+                                ? 'Delivery'
+                                : 'Pickup / Takeaway'}
                           </p>
                           <p className="text-[11px] text-zinc-500 truncate">
                             {orderType === 'dine-in'
                               ? activeTable
                                 ? `Table ${activeTable.tableNumber} · ${activeTable.zone}`
                                 : 'No table active'
-                              : 'Pickup at Front Counter'}
+                              : orderType === 'delivery'
+                                ? 'Delivery Order'
+                                : 'Pickup at Front Counter'}
                           </p>
                         </div>
                       </div>
@@ -1490,9 +1598,12 @@ export function StorefrontView({
                           : []),
                         {
                           id: 'counter' as PaymentMethod,
-                          label: 'Pay at Counter',
-                          sub: 'Pay at the cashier desk',
-                          icon: Store,
+                          label: orderType === 'delivery' ? 'Pay on Delivery' : 'Pay at Counter',
+                          sub:
+                            orderType === 'delivery'
+                              ? 'Pay cash or UPI when order arrives'
+                              : 'Pay at the cashier desk',
+                          icon: orderType === 'delivery' ? Truck : Store,
                         },
                       ].map((opt) => {
                         const Icon = opt.icon;

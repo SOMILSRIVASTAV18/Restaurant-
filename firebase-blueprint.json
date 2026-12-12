@@ -19,6 +19,7 @@
         "openingHours": { "type": "string", "maxLength": 120 },
         "receiptFooter": { "type": "string", "maxLength": 240 },
         "logoUrl": { "type": "string", "maxLength": 250000 },
+        "pickupEnabled": { "type": "boolean" },
         "deliveryEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -39,6 +40,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 60 },
         "sortOrder": { "type": "number" },
+        "imageKey": { "type": "string", "maxLength": 250000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -96,6 +98,7 @@
         "minOrderAmount": { "type": "number" },
         "active": { "type": "boolean" },
         "imageKey": { "type": "string", "maxLength": 250000 },
+        "bgColor": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -142,7 +145,7 @@
         "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "customerEmail": { "type": "string", "maxLength": 120 },
         "customerPhone": { "type": "string", "maxLength": 40 },
-        "orderType": { "type": "string", "enum": ["dine-in", "takeaway"] },
+        "orderType": { "type": "string", "enum": ["dine-in", "takeaway", "delivery"] },
         "tableId": { "type": "string", "maxLength": 128 },
         "tableNumber": { "type": "string", "maxLength": 24 },
         "items": { "type": "array" },

@@ -322,6 +322,7 @@ export async function saveSettings(input: RestaurantSettings): Promise<void> {
       openingHours: clampStr(input.openingHours, 120),
       receiptFooter: clampStr(input.receiptFooter, 240),
       logoUrl: clampStr(input.logoUrl || '', 250000),
+      pickupEnabled: input.pickupEnabled !== false,
       deliveryEnabled: input.deliveryEnabled !== false,
       updatedAt: serverTimestamp(),
     });
@@ -330,19 +331,26 @@ export async function saveSettings(input: RestaurantSettings): Promise<void> {
   }
 }
 
-export async function saveCategory(name: string, sortOrder = 10): Promise<void> {
+export async function saveCategory(
+  name: string,
+  sortOrder = 10,
+  imageKey = '',
+  existingId?: string
+): Promise<void> {
   const cleanName = clampStr(name, FIELD_LIMITS.categoryNameMax);
   if (!cleanName) throw new Error('Category name is required.');
   const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  const id = `cat_${slug || Date.now()}`;
+  const id = existingId || `cat_${slug || Date.now()}`;
   const path = `categories/${id}`;
   const ref = doc(db, 'categories', id);
+  const cleanImageKey = clampStr(imageKey || '', 250000);
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       await updateDoc(ref, {
         name: cleanName,
         sortOrder: Math.max(0, Math.min(1000, Number(sortOrder) || 10)),
+        imageKey: cleanImageKey,
         createdAt: snap.data()?.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -350,12 +358,13 @@ export async function saveCategory(name: string, sortOrder = 10): Promise<void> 
       await setDoc(ref, {
         name: cleanName,
         sortOrder: Math.max(0, Math.min(1000, Number(sortOrder) || 10)),
+        imageKey: cleanImageKey,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -558,6 +567,38 @@ export async function toggleMenuItemBestSeller(item: MenuItem): Promise<void> {
   }
 }
 
+export async function toggleMenuItemVeg(item: MenuItem): Promise<void> {
+  const path = `menuItems/${item.id}`;
+  const nextIsVeg = !item.isVeg;
+  const filteredTags = (item.tags || []).filter(
+    (t) => t.toLowerCase() !== 'veg' && t.toLowerCase() !== 'non-veg'
+  );
+  try {
+    await saveMenuItem(
+      {
+        name: item.name,
+        description: item.description,
+        category: item.category,
+        price: item.price,
+        discountPercent: item.discountPercent,
+        available: item.available,
+        isVeg: nextIsVeg,
+        isChefSpecial: item.isChefSpecial,
+        isBestSeller: Boolean(item.isBestSeller),
+        prepTimeMinutes: item.prepTimeMinutes,
+        imageKey: item.imageKey || '',
+        tags: [nextIsVeg ? 'Veg' : 'Non-Veg', ...filteredTags].slice(0, 6),
+        sizes: item.sizes || [],
+        customizations: item.customizations || [],
+      },
+      item.id,
+      item.createdAt
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteMenuItem(id: string): Promise<void> {
   const path = `menuItems/${id}`;
   try {
@@ -582,6 +623,9 @@ export async function saveOffer(
     throw new Error('Offer code must contain at least 2 uppercase letters or numbers.');
   }
 
+  const rawBg = clampStr(offer.bgColor || '', 16);
+  const cleanBgColor = /^#[0-9a-fA-F]{6}$/.test(rawBg) ? rawBg.toUpperCase() : '#FF5A1F';
+
   const basePayload = {
     code: cleanCode,
     title: clampStr(offer.title, 100),
@@ -591,6 +635,7 @@ export async function saveOffer(
     minOrderAmount: Math.max(0, Math.min(100000, Number(offer.minOrderAmount) || 0)),
     active: Boolean(offer.active),
     imageKey: clampStr(offer.imageKey || '', 250000),
+    bgColor: cleanBgColor,
   };
 
   try {

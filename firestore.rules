@@ -76,7 +76,7 @@ service cloud.firestore {
           'restaurantName', 'tagline', 'description', 'address', 'phone',
           'email', 'upiId', 'upiPayeeName', 'currencySymbol',
           'taxRatePercent', 'serviceChargePercent', 'openingHours',
-          'receiptFooter', 'logoUrl', 'deliveryEnabled', 'updatedAt'
+          'receiptFooter', 'logoUrl', 'pickupEnabled', 'deliveryEnabled', 'updatedAt'
         ])
         && data.restaurantName is string && data.restaurantName.size() >= 1 && data.restaurantName.size() <= 100
         && data.tagline is string && data.tagline.size() <= 160
@@ -92,15 +92,17 @@ service cloud.firestore {
         && data.openingHours is string && data.openingHours.size() <= 120
         && data.receiptFooter is string && data.receiptFooter.size() <= 240
         && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000))
+        && (!('pickupEnabled' in data) || data.pickupEnabled is bool)
         && (!('deliveryEnabled' in data) || data.deliveryEnabled is bool)
         && data.updatedAt is timestamp;
     }
 
     function isValidCategory(data) {
       return data.keys().hasAll(['name', 'sortOrder', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'sortOrder', 'imageKey', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
         && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 250000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -143,7 +145,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'code', 'title', 'description', 'discountType',
-          'discountValue', 'minOrderAmount', 'active', 'imageKey', 'createdAt', 'updatedAt'
+          'discountValue', 'minOrderAmount', 'active', 'imageKey', 'bgColor', 'createdAt', 'updatedAt'
         ])
         && data.code is string && data.code.size() >= 2 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
@@ -153,6 +155,7 @@ service cloud.firestore {
         && data.minOrderAmount is number && data.minOrderAmount >= 0 && data.minOrderAmount <= 100000
         && data.active is bool
         && (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 250000))
+        && (!('bgColor' in data) || (data.bgColor is string && data.bgColor.size() <= 16 && (data.bgColor.size() == 0 || data.bgColor.matches('^#[0-9a-fA-F]{6}$'))))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -191,7 +194,7 @@ service cloud.firestore {
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
         && data.customerEmail is string && data.customerEmail.size() <= 120
         && data.customerPhone is string && data.customerPhone.size() <= 40
-        && data.orderType in ['dine-in', 'takeaway']
+        && data.orderType in ['dine-in', 'takeaway', 'delivery']
         && data.tableId is string && data.tableId.size() <= 128
         && data.tableNumber is string && data.tableNumber.size() <= 24
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 30

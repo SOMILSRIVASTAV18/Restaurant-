@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: RestaurantSettings = {
   openingHours: 'Daily · 11:30 AM – 11:00 PM',
   receiptFooter: 'All menu prices are inclusive of taxes. Thank you for dining with us.',
   logoUrl: '',
+  pickupEnabled: true,
   deliveryEnabled: true,
 };
 

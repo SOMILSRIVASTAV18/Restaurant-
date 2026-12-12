@@ -34,7 +34,7 @@ export function PaymentModal({
   const [method, setMethod] = useState<PaymentMethod>(
     order.paymentMethod === 'card'
       ? 'upi'
-      : order.orderType === 'takeaway' && order.paymentMethod === 'table'
+      : order.orderType !== 'dine-in' && order.paymentMethod === 'table'
         ? 'upi'
         : order.paymentMethod || 'upi'
   );

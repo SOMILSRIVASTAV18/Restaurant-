@@ -76,7 +76,7 @@ export function ReceiptModal({ order, settings, onClose }: ReceiptModalProps) {
       '----------------------------------------',
       `Order: ${order.orderNumber}`,
       `Date : ${formatTimestamp(order.createdAt)}`,
-      `Type : ${order.orderType === 'dine-in' ? `Dine-In (${order.tableNumber || 'Table'})` : 'Takeaway'}`,
+      `Type : ${order.orderType === 'dine-in' ? `Dine-In (${order.tableNumber || 'Table'})` : order.orderType === 'delivery' ? 'Delivery' : 'Pickup'}`,
       `Guest: ${order.customerName}`,
       '----------------------------------------',
       ...order.items.flatMap((it) => [
@@ -151,13 +151,11 @@ export function ReceiptModal({ order, settings, onClose }: ReceiptModalProps) {
           {/* Barcode & Logo Header */}
           <div className="text-center space-y-1 pb-2">
             {settings.logoUrl && (
-              <div className="w-12 h-12 mx-auto mb-2 rounded-xl overflow-hidden bg-white border border-zinc-200 p-1 flex items-center justify-center">
-                <img
-                  src={settings.logoUrl}
-                  alt={settings.restaurantName}
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              <img
+                src={settings.logoUrl}
+                alt={settings.restaurantName}
+                className="h-12 w-auto max-w-[160px] object-contain mx-auto mb-2"
+              />
             )}
             <BarcodeStrip seed={order.orderNumber} />
             <p className="text-sm font-bold text-zinc-950 pt-1">{settings.restaurantName}</p>
@@ -237,7 +235,9 @@ export function ReceiptModal({ order, settings, onClose }: ReceiptModalProps) {
                 <p className="font-semibold text-zinc-950 mt-0.5">
                   {order.orderType === 'dine-in'
                     ? `Table ${order.tableNumber || ''}`
-                    : 'Takeaway'}
+                    : order.orderType === 'delivery'
+                      ? 'Delivery'
+                      : 'Pickup'}
                 </p>
               </div>
 

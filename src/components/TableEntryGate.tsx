@@ -7,6 +7,7 @@ import {
   KeyRound,
   QrCode,
   Store,
+  Truck,
 } from 'lucide-react';
 import { DiningTable, RestaurantSettings } from '../types';
 import { resolveTableByInput } from '../utils/tableCode';
@@ -17,6 +18,7 @@ interface TableEntryGateProps {
   initialError?: string;
   onSelectTable: (table: DiningTable) => void;
   onSelectTakeaway: () => void;
+  onSelectDelivery: () => void;
   onStaffLogin: () => void;
   isStaffSignedIn: boolean;
   onOpenStaffView?: () => void;
@@ -28,6 +30,7 @@ export function TableEntryGate({
   initialError = '',
   onSelectTable,
   onSelectTakeaway,
+  onSelectDelivery,
   onStaffLogin,
   isStaffSignedIn,
   onOpenStaffView,
@@ -41,6 +44,7 @@ export function TableEntryGate({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pickupEnabled = settings.pickupEnabled !== false;
   const deliveryEnabled = settings.deliveryEnabled !== false;
 
   useEffect(() => {
@@ -181,8 +185,8 @@ export function TableEntryGate({
     const matched = resolveTableByInput(tableCode, tables);
     if (!matched) {
       setError(
-        deliveryEnabled
-          ? 'Table code not found. Check the code on your table or select Pickup / Takeaway.'
+        pickupEnabled || deliveryEnabled
+          ? 'Table code not found. Check the code on your table or select another order channel below.'
           : 'Table code not found. Check the code printed on your table.'
       );
       return;
@@ -199,7 +203,7 @@ export function TableEntryGate({
             <img
               src={settings.logoUrl}
               alt={settings.restaurantName}
-              className="w-8 h-8 rounded-xl object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
+              className="h-8 w-auto max-w-[120px] object-contain shrink-0"
             />
           )}
           <span className="text-lg font-bold tracking-tight text-zinc-950 truncate">
@@ -214,13 +218,11 @@ export function TableEntryGate({
         <div className="w-full max-w-md space-y-6">
           <div className="text-center space-y-2">
             {settings.logoUrl ? (
-              <div className="w-16 h-16 rounded-2xl bg-white border border-zinc-200 mx-auto flex items-center justify-center p-1.5 overflow-hidden shadow-2xs">
-                <img
-                  src={settings.logoUrl}
-                  alt={settings.restaurantName}
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              <img
+                src={settings.logoUrl}
+                alt={settings.restaurantName}
+                className="h-16 w-auto max-w-[180px] object-contain mx-auto"
+              />
             ) : (
               <div className="w-16 h-16 rounded-full bg-orange-50 border border-orange-100 mx-auto flex items-center justify-center">
                 <QrCode className="w-8 h-8 text-[#FF5A1F]" />
@@ -230,9 +232,13 @@ export function TableEntryGate({
               Start Your Order
             </h1>
             <p className="text-xs text-zinc-500 max-w-xs mx-auto leading-relaxed">
-              {deliveryEnabled
-                ? 'Scan your dining table QR or enter your table code to open the menu for your table, or order for pickup.'
-                : 'Scan your dining table QR or enter your table code to open the menu for your table.'}
+              {pickupEnabled && deliveryEnabled
+                ? 'Scan your dining table QR or enter your table code to dine in, or choose pickup or delivery.'
+                : pickupEnabled
+                  ? 'Scan your dining table QR or enter your table code to dine in, or order for pickup.'
+                  : deliveryEnabled
+                    ? 'Scan your dining table QR or enter your table code to dine in, or order for delivery.'
+                    : 'Scan your dining table QR or enter your table code to open the menu for your table.'}
             </p>
           </div>
 
@@ -289,8 +295,8 @@ export function TableEntryGate({
             </form>
           </div>
 
-          {/* Alternative: Pickup / Takeaway (Only shown when Delivery/Takeaway is enabled by admin) */}
-          {deliveryEnabled && (
+          {/* Alternative Channels: Pickup and/or Delivery (Controlled independently by admin) */}
+          {(pickupEnabled || deliveryEnabled) && (
             <div className="space-y-2.5">
               <div className="flex items-center gap-3 text-[11px] font-medium text-zinc-400">
                 <span className="h-px flex-1 bg-zinc-200" />
@@ -298,22 +304,45 @@ export function TableEntryGate({
                 <span className="h-px flex-1 bg-zinc-200" />
               </div>
 
-              <button
-                type="button"
-                onClick={onSelectTakeaway}
-                className="w-full min-h-[54px] px-5 py-3 rounded-3xl bg-[#F5F5F7] hover:bg-zinc-200/80 text-zinc-950 flex items-center justify-between gap-3 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3 text-left">
-                  <span className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0">
-                    <Store className="w-5 h-5 text-[#FF5A1F]" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-bold text-zinc-950">Pickup / Takeaway</p>
-                    <p className="text-[11px] text-zinc-500">Order ahead and collect at the counter</p>
+              {pickupEnabled && (
+                <button
+                  type="button"
+                  onClick={onSelectTakeaway}
+                  className="w-full min-h-[54px] px-5 py-3 rounded-3xl bg-[#F5F5F7] hover:bg-zinc-200/80 text-zinc-950 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 text-left">
+                    <span className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0">
+                      <Store className="w-5 h-5 text-[#FF5A1F]" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-zinc-950">Pickup / Takeaway</p>
+                      <p className="text-[11px] text-zinc-500">
+                        Order ahead and collect at the counter
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <span className="text-xs font-semibold text-[#FF5A1F] shrink-0">Select</span>
-              </button>
+                  <span className="text-xs font-semibold text-[#FF5A1F] shrink-0">Select</span>
+                </button>
+              )}
+
+              {deliveryEnabled && (
+                <button
+                  type="button"
+                  onClick={onSelectDelivery}
+                  className="w-full min-h-[54px] px-5 py-3 rounded-3xl bg-[#F5F5F7] hover:bg-zinc-200/80 text-zinc-950 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 text-left">
+                    <span className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0">
+                      <Truck className="w-5 h-5 text-[#FF5A1F]" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-zinc-950">Delivery</p>
+                      <p className="text-[11px] text-zinc-500">Get your order delivered to you</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-semibold text-[#FF5A1F] shrink-0">Select</span>
+                </button>
+              )}
             </div>
           )}
 

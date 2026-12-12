@@ -7,6 +7,8 @@ import {
   Edit3,
   ExternalLink,
   FolderPlus,
+  ImagePlus,
+  Palette,
   Plus,
   Printer,
   QrCode,
@@ -48,6 +50,7 @@ import {
   saveTable,
   toggleMenuItemAvailability,
   toggleMenuItemBestSeller,
+  toggleMenuItemVeg,
   toggleOfferActive,
   updateOrderByStaffOrOwner,
   updateTableStatus,
@@ -75,6 +78,26 @@ type OwnerTab =
   | 'orders'
   | 'staff';
 
+const OFFER_BG_PRESETS = [
+  '#FF5A1F',
+  '#18181B',
+  '#16A34A',
+  '#2563EB',
+  '#9333EA',
+  '#E11D48',
+  '#D97706',
+  '#FFF3ED',
+];
+
+function isLightHexColor(hex: string): boolean {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.slice(1) : 'FF5A1F';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.68;
+}
+
 export function OwnerDashboardView({
   settings,
   categories,
@@ -91,14 +114,22 @@ export function OwnerDashboardView({
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
-  // Category creation state
+  // Category creation & image/icon editor state
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryImage, setNewCategoryImage] = useState('');
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<MenuCategoryDoc | null>(null);
+  const [catFormName, setCatFormName] = useState('');
+  const [catFormImage, setCatFormImage] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
 
-  // Availability search/filter & busy lock
+  // Menu & Availability search/filter & busy locks
+  const [menuVegFilter, setMenuVegFilter] = useState<'all' | 'veg' | 'nonveg'>('all');
   const [availSearch, setAvailSearch] = useState('');
   const [availCategory, setAvailCategory] = useState('All');
   const [togglingAvailId, setTogglingAvailId] = useState<string | null>(null);
   const [togglingBestSellerId, setTogglingBestSellerId] = useState<string | null>(null);
+  const [togglingVegId, setTogglingVegId] = useState<string | null>(null);
 
   // Menu form state (with sizes, best seller, & customizations)
   const [editingMenu, setEditingMenu] = useState<MenuItem | null>(null);
@@ -133,6 +164,7 @@ export function OwnerDashboardView({
   const [oMin, setOMin] = useState('500');
   const [oActive, setOActive] = useState(true);
   const [oImageKey, setOImageKey] = useState('');
+  const [oBgColor, setOBgColor] = useState('#FF5A1F');
 
   // Table form & QR state
   const [tNumber, setTNumber] = useState('');
@@ -272,11 +304,52 @@ export function OwnerDashboardView({
     if (!newCategoryName.trim()) return;
     try {
       await ensureLiveCatalog();
-      await saveCategory(newCategoryName.trim(), categories.length + 1);
+      await saveCategory(newCategoryName.trim(), categories.length + 1, newCategoryImage);
       setNewCategoryName('');
+      setNewCategoryImage('');
       showToast(`Category "${newCategoryName.trim()}" created.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create category.');
+    }
+  };
+
+  const openCategoryModal = (cat?: MenuCategoryDoc) => {
+    if (cat) {
+      setEditingCategory(cat);
+      setCatFormName(cat.name);
+      setCatFormImage(cat.imageKey || '');
+    } else {
+      setEditingCategory(null);
+      setCatFormName(newCategoryName.trim());
+      setCatFormImage(newCategoryImage);
+    }
+    setShowCategoryModal(true);
+  };
+
+  const submitCategoryModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const clean = catFormName.trim();
+    if (!clean) return;
+    setSavingCategory(true);
+    try {
+      await ensureLiveCatalog();
+      await saveCategory(
+        clean,
+        editingCategory ? editingCategory.sortOrder : categories.length + 1,
+        catFormImage,
+        editingCategory?.id
+      );
+      if (!editingCategory) {
+        setNewCategoryName('');
+        setNewCategoryImage('');
+      }
+      setShowCategoryModal(false);
+      showToast(editingCategory ? `Category "${clean}" updated.` : `Category "${clean}" created.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save category.');
+    } finally {
+      setSavingCategory(false);
     }
   };
 
@@ -443,6 +516,20 @@ export function OwnerDashboardView({
     }
   };
 
+  const handleToggleVeg = async (item: MenuItem) => {
+    setError('');
+    setTogglingVegId(item.id);
+    try {
+      await ensureLiveCatalog();
+      await toggleMenuItemVeg(item);
+      showToast(`${item.name} categorized as ${!item.isVeg ? 'Veg' : 'Non-Veg'}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update Veg / Non-Veg status.');
+    } finally {
+      setTogglingVegId(null);
+    }
+  };
+
   // Offer Handlers
   const openNewOfferForm = () => {
     setEditingOffer(null);
@@ -454,6 +541,7 @@ export function OwnerDashboardView({
     setOMin('500');
     setOActive(true);
     setOImageKey('');
+    setOBgColor('#FF5A1F');
     setShowOfferForm(true);
   };
 
@@ -467,6 +555,9 @@ export function OwnerDashboardView({
     setOMin(String(offer.minOrderAmount));
     setOActive(offer.active);
     setOImageKey(offer.imageKey || '');
+    setOBgColor(
+      offer.bgColor && /^#[0-9a-fA-F]{6}$/.test(offer.bgColor) ? offer.bgColor.toUpperCase() : '#FF5A1F'
+    );
     setShowOfferForm(true);
   };
 
@@ -485,6 +576,7 @@ export function OwnerDashboardView({
           minOrderAmount: Number(oMin),
           active: oActive,
           imageKey: oImageKey,
+          bgColor: oBgColor,
         },
         editingOffer?.id,
         editingOffer?.createdAt
@@ -768,43 +860,77 @@ export function OwnerDashboardView({
           <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-zinc-950">Menu Categories</h2>
+                <h2 className="text-base font-semibold text-zinc-950">Menu Categories &amp; Icons</h2>
                 <p className="text-xs text-zinc-500">
-                  Create custom categories and add items directly inside any category
+                  Create categories, upload category images or icons, and add dishes directly inside any category
                 </p>
               </div>
-              <form onSubmit={handleCreateCategory} className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  placeholder="New category name (e.g. Combos)"
-                  maxLength={60}
-                  className="min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl w-52"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <form onSubmit={handleCreateCategory} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="New category name (e.g. Combos)"
+                    maxLength={60}
+                    className="min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl w-48 sm:w-52"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    Quick Add
+                  </button>
+                </form>
                 <button
-                  type="submit"
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl cursor-pointer whitespace-nowrap"
+                  type="button"
+                  onClick={() => openCategoryModal()}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#FF5A1F] bg-orange-50 hover:bg-orange-100 rounded-xl cursor-pointer whitespace-nowrap"
                 >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                  Create Category
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  Add + Icon
                 </button>
-              </form>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2">
               {categories.map((cat) => (
                 <div
                   key={cat.id}
-                  className="inline-flex items-center gap-2 px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs"
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs"
                 >
+                  <button
+                    type="button"
+                    onClick={() => openCategoryModal(cat)}
+                    title={cat.imageKey ? 'Change category icon/image' : 'Upload category icon/image'}
+                    className="w-6 h-6 rounded-full overflow-hidden bg-white border border-zinc-200 flex items-center justify-center shrink-0 hover:border-[#FF5A1F] cursor-pointer"
+                  >
+                    {cat.imageKey ? (
+                      <img
+                        src={cat.imageKey}
+                        alt={cat.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus className="w-3 h-3 text-zinc-400" />
+                    )}
+                  </button>
                   <span className="font-medium text-zinc-800">{cat.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => openCategoryModal(cat)}
+                    className="text-zinc-500 hover:text-zinc-900 cursor-pointer"
+                    title="Edit category name & icon"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => openNewMenuForm(cat.name)}
                     className="text-[#FF5A1F] font-semibold hover:underline cursor-pointer"
                   >
-                    + Add Item
+                    + Item
                   </button>
                   <button
                     type="button"
@@ -828,23 +954,120 @@ export function OwnerDashboardView({
             </div>
           </div>
 
+          {/* Category Image / Icon Editor Modal */}
+          {showCategoryModal && (
+            <div
+              className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label={editingCategory ? `Edit ${editingCategory.name}` : 'Create Category'}
+            >
+              <form
+                onSubmit={submitCategoryModal}
+                className="bg-white border border-zinc-200 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-5 w-full sm:max-w-lg"
+              >
+                <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+                  <h3 className="text-base font-bold text-zinc-950">
+                    {editingCategory ? `Edit Category · ${editingCategory.name}` : 'New Category & Icon'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowCategoryModal(false)}
+                    className="px-3 py-1.5 rounded-full bg-[#F5F5F7] text-xs font-semibold text-zinc-700 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Category Name
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={catFormName}
+                    onChange={(e) => setCatFormName(e.target.value)}
+                    placeholder="e.g. Pizza, Burgers, Drinks"
+                    maxLength={60}
+                    className="w-full min-h-[42px] px-3 text-sm border border-zinc-300 rounded-xl"
+                  />
+                </div>
+
+                <DishImageUploader
+                  imageKey={catFormImage}
+                  dishName={catFormName || 'Category'}
+                  category={catFormName || 'Category'}
+                  label="Category Icon or Image (PNG transparent icons supported)"
+                  hidePresets
+                  allowClear
+                  preservePng
+                  previewShape="square"
+                  onChange={setCatFormImage}
+                />
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowCategoryModal(false)}
+                    className="min-h-[42px] px-4 py-2 text-xs font-semibold text-zinc-600 rounded-full hover:bg-zinc-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingCategory}
+                    className="min-h-[42px] px-6 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer disabled:opacity-60"
+                  >
+                    {savingCategory ? 'Saving...' : 'Save Category'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-zinc-900">
-                Dishes, Sizes &amp; Home Best Sellers
+                Dishes, Veg/Non-Veg, Sizes &amp; Home Best Sellers
               </h2>
               <p className="text-xs text-zinc-500">
-                {menuItems.filter((m) => m.isBestSeller).length} dishes featured on customer Home Best Sellers
+                {menuItems.filter((m) => m.isVeg).length} Veg ·{' '}
+                {menuItems.filter((m) => !m.isVeg).length} Non-Veg ·{' '}
+                {menuItems.filter((m) => m.isBestSeller).length} Best Sellers
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => openNewMenuForm()}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Add Dish
-            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center bg-[#F5F5F7] p-1 rounded-full">
+                {[
+                  { id: 'all' as const, label: 'All' },
+                  { id: 'veg' as const, label: 'Veg Only' },
+                  { id: 'nonveg' as const, label: 'Non-Veg Only' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setMenuVegFilter(f.id)}
+                    className={`min-h-[34px] px-3.5 py-1 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
+                      menuVegFilter === f.id
+                        ? 'bg-white text-zinc-950 shadow-2xs'
+                        : 'text-zinc-600 hover:text-zinc-950'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => openNewMenuForm()}
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Add Dish
+              </button>
+            </div>
           </div>
 
           {/* Add/Edit Dish, Sizes & Customization Modal */}
@@ -965,17 +1188,44 @@ export function OwnerDashboardView({
                     />
                   </div>
                   <div className="flex flex-col justify-end gap-2 text-xs">
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input type="checkbox" checked={mVeg} onChange={(e) => setMVeg(e.target.checked)} />
-                      Vegetarian
-                    </label>
+                    <div>
+                      <span className="block text-[11px] font-medium text-zinc-700 mb-1">
+                        Dietary Category
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setMVeg(true)}
+                          className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border font-semibold cursor-pointer ${
+                            mVeg
+                              ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
+                              : 'bg-white border-zinc-200 text-zinc-600'
+                          }`}
+                        >
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+                          Veg
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMVeg(false)}
+                          className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border font-semibold cursor-pointer ${
+                            !mVeg
+                              ? 'bg-red-50 border-red-500 text-red-800'
+                              : 'bg-white border-zinc-200 text-zinc-600'
+                          }`}
+                        >
+                          <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
+                          Non-Veg
+                        </button>
+                      </div>
+                    </div>
                     <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-[#FF5A1F]">
                       <input
                         type="checkbox"
                         checked={mBestSeller}
                         onChange={(e) => setMBestSeller(e.target.checked)}
                       />
-                      Show on Home Best Sellers
+                      Best Seller
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
@@ -1184,11 +1434,24 @@ export function OwnerDashboardView({
           {/* Items Grouped by Category */}
           <div className="space-y-5">
             {allCategoryNames.map((catName) => {
-              const catItems = menuItems.filter((m) => m.category === catName);
+              const catDoc = categories.find((c) => c.name === catName);
+              const catItems = menuItems.filter((m) => {
+                if (m.category !== catName) return false;
+                if (menuVegFilter === 'veg' && !m.isVeg) return false;
+                if (menuVegFilter === 'nonveg' && m.isVeg) return false;
+                return true;
+              });
               return (
                 <div key={catName} className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
                   <div className="px-5 py-3.5 bg-zinc-50 border-b border-zinc-200 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
+                      {catDoc?.imageKey && (
+                        <img
+                          src={catDoc.imageKey}
+                          alt={catName}
+                          className="w-7 h-7 rounded-full object-cover border border-zinc-200 bg-white"
+                        />
+                      )}
                       <h3 className="text-sm font-semibold text-zinc-950">{catName}</h3>
                       <span className="text-xs text-zinc-500">({catItems.length})</span>
                     </div>
@@ -1204,7 +1467,7 @@ export function OwnerDashboardView({
 
                   {catItems.length === 0 ? (
                     <p className="p-5 text-xs text-zinc-500">
-                      No dishes in {catName} yet. Click &ldquo;Add to {catName}&rdquo; above.
+                      No matching dishes in {catName}.
                     </p>
                   ) : (
                     <div className="divide-y divide-zinc-100">
@@ -1215,6 +1478,16 @@ export function OwnerDashboardView({
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                title={item.isVeg ? 'Veg' : 'Non-Veg'}
+                                className="w-4 h-4 rounded-sm border border-zinc-300 bg-white flex items-center justify-center shrink-0"
+                              >
+                                <span
+                                  className={`w-2 h-2 rounded-full ${
+                                    item.isVeg ? 'bg-emerald-600' : 'bg-red-600'
+                                  }`}
+                                />
+                              </span>
                               <span className="text-sm font-medium text-zinc-950">{item.name}</span>
                               {item.isBestSeller && (
                                 <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#FF5A1F] text-[10px] font-bold">
@@ -1237,6 +1510,28 @@ export function OwnerDashboardView({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={togglingVegId === item.id}
+                              onClick={() => handleToggleVeg(item)}
+                              title="Click to switch between Veg and Non-Veg"
+                              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border cursor-pointer transition-colors disabled:opacity-60 ${
+                                item.isVeg
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100'
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  item.isVeg ? 'bg-emerald-600' : 'bg-red-600'
+                                }`}
+                              />
+                              {togglingVegId === item.id
+                                ? 'Saving...'
+                                : item.isVeg
+                                  ? 'Veg'
+                                  : 'Non-Veg'}
+                            </button>
                             <button
                               type="button"
                               disabled={togglingBestSellerId === item.id}
@@ -1647,10 +1942,112 @@ export function OwnerDashboardView({
                 imageKey={oImageKey}
                 dishName={oTitle || oCode || 'Exclusive Offer'}
                 category="Offer"
-                label="Exclusive Offer Image (Upload, Camera Capture, or Preset)"
+                label="Exclusive Offer Image (Displayed over background — PNG or photo)"
                 allowClear
+                preservePng
                 onChange={setOImageKey}
               />
+
+              {/* Banner Background Color Picker + Live Offer Preview */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1 border-t border-zinc-100">
+                <div className="lg:col-span-5 space-y-2.5">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700">
+                    <Palette className="w-3.5 h-3.5 text-[#FF5A1F]" />
+                    Offer Card Background Color
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="color"
+                      aria-label="Pick offer background color"
+                      value={/^#[0-9a-fA-F]{6}$/.test(oBgColor) ? oBgColor : '#FF5A1F'}
+                      onChange={(e) => setOBgColor(e.target.value.toUpperCase())}
+                      className="w-11 h-10 p-0.5 rounded-xl border border-zinc-300 bg-white cursor-pointer shrink-0"
+                    />
+                    <input
+                      type="text"
+                      value={oBgColor}
+                      onChange={(e) => setOBgColor(e.target.value.toUpperCase())}
+                      placeholder="#FF5A1F"
+                      maxLength={7}
+                      className="w-28 min-h-[40px] px-3 text-xs font-mono border border-zinc-300 rounded-xl uppercase"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {OFFER_BG_PRESETS.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setOBgColor(hex)}
+                        title={hex}
+                        aria-label={`Use background color ${hex}`}
+                        style={{ backgroundColor: hex }}
+                        className={`w-6 h-6 rounded-full border cursor-pointer transition-transform ${
+                          oBgColor.toUpperCase() === hex
+                            ? 'border-zinc-950 scale-110 ring-2 ring-zinc-950/20'
+                            : 'border-zinc-300'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-7 space-y-1.5">
+                  <span className="block text-xs font-semibold text-zinc-700">
+                    Live Banner Preview
+                  </span>
+                  {(() => {
+                    const previewHex = /^#[0-9a-fA-F]{6}$/.test(oBgColor) ? oBgColor : '#FF5A1F';
+                    const lightBg = isLightHexColor(previewHex);
+                    return (
+                      <div
+                        style={{ backgroundColor: previewHex }}
+                        className={`relative overflow-hidden rounded-2xl p-4 min-h-[126px] flex items-center border border-zinc-200/40 ${
+                          lightBg ? 'text-zinc-950' : 'text-white'
+                        }`}
+                      >
+                        {oImageKey && (() => {
+                          const isPngGraphic = oImageKey.startsWith('data:image/png;base64,');
+                          return (
+                            <div className="pointer-events-none absolute inset-y-0 right-0 w-[56%] sm:w-[50%] overflow-hidden flex items-center justify-end">
+                              <DishVisual
+                                imageKey={oImageKey}
+                                name={oTitle || 'Offer Preview'}
+                                category="Offer"
+                                className={isPngGraphic ? '!object-contain object-right p-2' : ''}
+                              />
+                              <div
+                                className="absolute inset-0"
+                                style={{
+                                  background: isPngGraphic
+                                    ? `linear-gradient(90deg, ${previewHex} 0%, ${previewHex}66 20%, transparent 48%)`
+                                    : `linear-gradient(90deg, ${previewHex} 0%, ${previewHex}CC 34%, transparent 100%)`,
+                                }}
+                              />
+                            </div>
+                          );
+                        })()}
+                        <div className="relative z-10 space-y-1 max-w-[66%]">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              lightBg ? 'bg-zinc-950/10 text-zinc-900' : 'bg-white/20 text-white'
+                            }`}
+                          >
+                            {oCode || 'PROMO20'}
+                          </span>
+                          <p className="text-sm font-bold leading-tight truncate">
+                            {oTitle || 'Special Offer Title'}
+                          </p>
+                          <p className="text-lg font-extrabold leading-none">
+                            {oType === 'percent'
+                              ? `Up to ${oVal || 0}%`
+                              : `Flat ${formatMoney(Number(oVal) || 0, cur)}`}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
 
               <div className="flex justify-end gap-2">
                 <button
@@ -1678,7 +2075,14 @@ export function OwnerDashboardView({
               >
                 <div className="flex items-start gap-3.5 min-w-0">
                   {offer.imageKey && (
-                    <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#F5F5F7] border border-zinc-200 shrink-0">
+                    <div
+                      style={{
+                        backgroundColor: /^#[0-9a-fA-F]{6}$/.test(offer.bgColor || '')
+                          ? offer.bgColor
+                          : '#FF5A1F',
+                      }}
+                      className="w-14 h-14 rounded-2xl overflow-hidden border border-zinc-200 shrink-0"
+                    >
                       <DishVisual
                         imageKey={offer.imageKey}
                         name={offer.title}
@@ -1688,6 +2092,15 @@ export function OwnerDashboardView({
                   )}
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 text-xs">
+                      <span
+                        className="w-3 h-3 rounded-full border border-zinc-300 shrink-0"
+                        style={{
+                          backgroundColor: /^#[0-9a-fA-F]{6}$/.test(offer.bgColor || '')
+                            ? offer.bgColor
+                            : '#FF5A1F',
+                        }}
+                        title={`Background ${offer.bgColor || '#FF5A1F'}`}
+                      />
                       <span className="font-mono font-bold text-[#FF5A1F]">{offer.code}</span>
                       <span aria-hidden="true">·</span>
                       <span className="text-zinc-500">
@@ -1783,7 +2196,9 @@ export function OwnerDashboardView({
                     <div className="text-[11px] text-zinc-500">
                       {order.orderType === 'dine-in'
                         ? `Dine-In · ${order.tableNumber || 'Table'}`
-                        : 'Takeaway'}
+                        : order.orderType === 'delivery'
+                          ? 'Delivery'
+                          : 'Pickup'}
                     </div>
                   </td>
                   <td className="py-3 px-4">

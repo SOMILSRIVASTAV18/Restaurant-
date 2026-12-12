@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, QrCode, Save } from 'lucide-react';
+import { Check, QrCode, Save, Store, Truck, Utensils } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { FIELD_LIMITS, RestaurantSettings } from '../types';
 import { saveSettings } from '../services/firestoreService';
@@ -190,25 +190,90 @@ export function SettingsView({ settings }: SettingsViewProps) {
           </div>
 
           <div className="space-y-4">
-            <h2 className="text-sm font-bold text-zinc-950 border-b border-zinc-100 pb-2.5">
-              Order Channels &amp; Delivery
-            </h2>
-            <label className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-[#F5F5F7] hover:bg-zinc-200/60 transition-colors cursor-pointer">
-              <div className="space-y-0.5">
-                <p className="text-sm font-bold text-zinc-950">
-                  Allow Delivery / Pickup &amp; Takeaway Orders
-                </p>
-                <p className="text-xs text-zinc-500">
-                  Turn off to restrict customers strictly to Dine-In table QR or table code ordering.
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-2.5">
+              <h2 className="text-sm font-bold text-zinc-950">Order Channels &amp; Delivery</h2>
+              <span className="text-[11px] font-medium text-zinc-500">
+                Active:{' '}
+                {[
+                  'Dine-In',
+                  form.pickupEnabled !== false ? 'Pickup' : null,
+                  form.deliveryEnabled !== false ? 'Delivery' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-[#F5F5F7]">
+              <div className="flex items-start gap-3">
+                <span className="w-9 h-9 rounded-full bg-white flex items-center justify-center shrink-0 mt-0.5">
+                  <Utensils className="w-4 h-4 text-[#FF5A1F]" />
+                </span>
+                <div className="space-y-0.5">
+                  <p className="text-sm font-bold text-zinc-950">Dine-In (Table QR &amp; Code)</p>
+                  <p className="text-xs text-zinc-500">
+                    Customers scan a table QR or enter a table code to order at their table.
+                  </p>
+                </div>
               </div>
-              <input
-                type="checkbox"
-                checked={form.deliveryEnabled !== false}
-                onChange={(e) => setForm({ ...form, deliveryEnabled: e.target.checked })}
-                className="mt-1 w-5 h-5 accent-[#FF5A1F] rounded cursor-pointer shrink-0"
-              />
-            </label>
+              <span className="px-3 py-1 rounded-full bg-emerald-50 text-[#22A447] text-[11px] font-bold shrink-0">
+                Always On
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label
+                className={`flex items-start justify-between gap-3 p-4 rounded-2xl border transition-colors cursor-pointer ${
+                  form.pickupEnabled !== false
+                    ? 'bg-orange-50/40 border-[#FF5A1F]/40'
+                    : 'bg-[#F5F5F7] border-transparent hover:bg-zinc-200/60'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <span className="w-9 h-9 rounded-full bg-white flex items-center justify-center shrink-0 mt-0.5">
+                    <Store className="w-4 h-4 text-[#FF5A1F]" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold text-zinc-950">Pickup / Takeaway</p>
+                    <p className="text-xs text-zinc-500">
+                      Order ahead and collect from the front counter.
+                    </p>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={form.pickupEnabled !== false}
+                  onChange={(e) => setForm({ ...form, pickupEnabled: e.target.checked })}
+                  className="mt-1 w-5 h-5 accent-[#FF5A1F] rounded cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label
+                className={`flex items-start justify-between gap-3 p-4 rounded-2xl border transition-colors cursor-pointer ${
+                  form.deliveryEnabled !== false
+                    ? 'bg-orange-50/40 border-[#FF5A1F]/40'
+                    : 'bg-[#F5F5F7] border-transparent hover:bg-zinc-200/60'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <span className="w-9 h-9 rounded-full bg-white flex items-center justify-center shrink-0 mt-0.5">
+                    <Truck className="w-4 h-4 text-[#FF5A1F]" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold text-zinc-950">Delivery</p>
+                    <p className="text-xs text-zinc-500">
+                      Allow customers to place delivery orders.
+                    </p>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={form.deliveryEnabled !== false}
+                  onChange={(e) => setForm({ ...form, deliveryEnabled: e.target.checked })}
+                  className="mt-1 w-5 h-5 accent-[#FF5A1F] rounded cursor-pointer shrink-0"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="space-y-4">
@@ -312,13 +377,11 @@ export function SettingsView({ settings }: SettingsViewProps) {
 
           <div className="border border-dashed border-zinc-300 rounded-2xl p-5 font-mono text-xs text-center space-y-2 bg-[#F5F5F7]">
             {form.logoUrl && (
-              <div className="w-14 h-14 mx-auto rounded-2xl overflow-hidden bg-white border border-zinc-200 p-1 flex items-center justify-center">
-                <img
-                  src={form.logoUrl}
-                  alt={form.restaurantName || 'Restaurant logo'}
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              <img
+                src={form.logoUrl}
+                alt={form.restaurantName || 'Restaurant logo'}
+                className="h-14 w-auto max-w-[160px] object-contain mx-auto"
+              />
             )}
             <p className="text-base font-bold text-zinc-950">
               {form.restaurantName || 'Restaurant Name'}

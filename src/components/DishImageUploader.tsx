@@ -178,11 +178,23 @@ export function DishImageUploader({
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
         <div
           className={`${
-            previewShape === 'square' ? 'w-20 h-20 rounded-2xl' : 'w-32 aspect-[4/3] rounded-2xl'
-          } overflow-hidden border border-zinc-200 bg-[#F5F5F7] shrink-0 flex items-center justify-center`}
+            category === 'Logo' && hasImage
+              ? 'h-16 max-w-[140px] shrink-0 flex items-center justify-center'
+              : `${
+                  previewShape === 'square'
+                    ? 'w-20 h-20 rounded-2xl'
+                    : 'w-32 aspect-[4/3] rounded-2xl'
+                } overflow-hidden border border-zinc-200 bg-[#F5F5F7] shrink-0 flex items-center justify-center`
+          }`}
         >
           {hasImage ? (
-            previewShape === 'square' && isCustomPhoto ? (
+            category === 'Logo' ? (
+              <img
+                src={imageKey}
+                alt={dishName || 'Logo preview'}
+                className="h-16 w-auto max-w-[140px] object-contain"
+              />
+            ) : previewShape === 'square' && isCustomPhoto ? (
               <img
                 src={imageKey}
                 alt={dishName || 'Preview'}

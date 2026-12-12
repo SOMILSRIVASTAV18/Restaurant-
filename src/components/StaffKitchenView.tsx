@@ -218,7 +218,9 @@ export function StaffKitchenView({
                           <span className="px-2 py-0.5 rounded-full bg-[#F5F5F7] text-[11px] font-semibold text-zinc-800">
                             {order.orderType === 'dine-in'
                               ? `Table ${order.tableNumber || ''}`
-                              : 'Pickup'}
+                              : order.orderType === 'delivery'
+                                ? 'Delivery'
+                                : 'Pickup'}
                           </span>
                         </div>
                         <p className="text-xs text-zinc-500 mt-1">
