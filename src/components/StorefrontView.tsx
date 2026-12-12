@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
+  ChevronRight,
   Clock,
   Coffee,
   Flame,
@@ -9,7 +11,7 @@ import {
   Plus,
   QrCode,
   Search,
-  SlidersHorizontal,
+  Share2,
   Store,
   Truck,
   Utensils,
@@ -37,10 +39,14 @@ import {
 } from '../services/firestoreService';
 import { useFirebase } from '../context/FirebaseContext';
 
+import { shareOrCopyItem } from '../utils/shareItem';
+
 interface StorefrontViewProps {
   activeMode: 'home' | 'menu';
   menuCategoryTarget?: string | null;
   onClearCategoryTarget?: () => void;
+  sharedItemId?: string | null;
+  onClearSharedItem?: () => void;
   onSwitchToMenu: (categoryName?: string) => void;
   settings: RestaurantSettings;
   categories: MenuCategoryDoc[];
@@ -85,6 +91,8 @@ export function StorefrontView({
   activeMode,
   menuCategoryTarget,
   onClearCategoryTarget,
+  sharedItemId,
+  onClearSharedItem,
   onSwitchToMenu,
   settings,
   categories,
@@ -106,8 +114,8 @@ export function StorefrontView({
 }: StorefrontViewProps) {
   const { user } = useFirebase();
   const [selectedMenuCategory, setSelectedMenuCategory] = useState<string>('All');
-  const [vegOnly, setVegOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
   const [activeOfferSlide, setActiveOfferSlide] = useState(0);
   const [offerPaused, setOfferPaused] = useState(false);
   const offerSwipeStartXRef = useRef<number | null>(null);
@@ -222,10 +230,32 @@ export function StorefrontView({
 
   const activeTable = diningMode === 'table' ? lockedTable : null;
 
+  // Open dish detail automatically when arriving via a shareable ?item= link
+  useEffect(() => {
+    if (!sharedItemId || menuItems.length === 0) return;
+    const matched = menuItems.find((m) => m.id === sharedItemId);
+    if (matched) {
+      setDetailItem(matched);
+      setDetailQty(1);
+      setSelectedSize(matched.sizes && matched.sizes.length > 0 ? matched.sizes[0] : null);
+      setSelectedCustoms([]);
+    }
+    onClearSharedItem?.();
+  }, [sharedItemId, menuItems, onClearSharedItem]);
+
+  const handleShareItem = async (item: MenuItem) => {
+    const result = await shareOrCopyItem(item, settings.restaurantName);
+    if (result === 'copied' || result === 'shared') {
+      setCopiedItemId(item.id);
+      window.setTimeout(() => {
+        setCopiedItemId((prev) => (prev === item.id ? null : prev));
+      }, 2200);
+    }
+  };
+
   const filteredMenu = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return menuItems.filter((item) => {
-      if (vegOnly && !item.isVeg) return false;
       if (
         q &&
         !item.name.toLowerCase().includes(q) &&
@@ -236,7 +266,7 @@ export function StorefrontView({
       }
       return true;
     });
-  }, [menuItems, vegOnly, searchQuery]);
+  }, [menuItems, searchQuery]);
 
   // Admin-decided Best Sellers for Home Screen (falls back to Chef Specials / top items if none selected yet)
   const homeBestSellerItems = useMemo(() => {
@@ -250,7 +280,6 @@ export function StorefrontView({
 
     const q = searchQuery.trim().toLowerCase();
     return basePool.filter((item) => {
-      if (vegOnly && !item.isVeg) return false;
       if (
         q &&
         !item.name.toLowerCase().includes(q) &&
@@ -261,7 +290,7 @@ export function StorefrontView({
       }
       return true;
     });
-  }, [menuItems, vegOnly, searchQuery]);
+  }, [menuItems, searchQuery]);
 
   // Menu grouped by categories (for Menu screen)
   const groupedMenuByCategory = useMemo(() => {
@@ -528,7 +557,7 @@ export function StorefrontView({
         </div>
       )}
 
-      {/* Search Form with Explicit Search Button + Veg Filter */}
+      {/* Live Search */}
       <section>
         <form
           onSubmit={(e) => {
@@ -542,48 +571,25 @@ export function StorefrontView({
           className="flex items-center gap-2"
         >
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Dish..."
-              className="w-full h-12 pl-11 pr-9 text-sm bg-[#F5F5F7] border border-transparent focus:bg-white focus:border-[#FF5A1F] rounded-2xl focus:outline-none transition-colors"
+              placeholder="Search dish..."
+              className="w-full h-11 sm:h-12 pl-10 pr-8 text-sm bg-[#F5F5F7] border border-transparent focus:bg-white focus:border-[#FF5A1F] rounded-2xl focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/60 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/60 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-
-          <button
-            type="submit"
-            className="h-12 px-4 sm:px-5 rounded-2xl bg-[#FF5A1F] hover:bg-[#E84D14] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
-          >
-            <Search className="w-4 h-4" />
-            <span>Search</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setVegOnly((v) => !v)}
-            aria-pressed={vegOnly}
-            title={vegOnly ? 'Showing Veg Only (Tap to show all)' : 'Filter Veg Only'}
-            className={`h-12 px-3.5 rounded-2xl inline-flex items-center gap-1.5 text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
-              vegOnly
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'bg-[#F5F5F7] hover:bg-zinc-200/80 text-zinc-800'
-            }`}
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-            <span className="hidden sm:inline">{vegOnly ? 'Veg Only' : 'Veg'}</span>
-          </button>
         </form>
       </section>
 
@@ -602,15 +608,43 @@ export function StorefrontView({
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base sm:text-lg font-bold text-zinc-950">Exclusive Offers</h2>
-                  {appliedOffer && (
-                    <button
-                      type="button"
-                      onClick={() => setAppliedOffer(null)}
-                      className="text-xs font-semibold text-[#FF5A1F] hover:underline cursor-pointer"
-                    >
-                      Clear ({appliedOffer.code})
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {appliedOffer && (
+                      <button
+                        type="button"
+                        onClick={() => setAppliedOffer(null)}
+                        className="text-xs font-semibold text-[#FF5A1F] hover:underline cursor-pointer"
+                      >
+                        Clear ({appliedOffer.code})
+                      </button>
+                    )}
+                    {activeOffers.length > 1 && (
+                      <div className="hidden md:inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveOfferSlide(
+                              (prev) => (prev - 1 + activeOffers.length) % activeOffers.length
+                            )
+                          }
+                          aria-label="Previous offer"
+                          className="w-8 h-8 rounded-full border border-zinc-200 bg-white hover:bg-zinc-50 flex items-center justify-center text-zinc-700 cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveOfferSlide((prev) => (prev + 1) % activeOffers.length)
+                          }
+                          aria-label="Next offer"
+                          className="w-8 h-8 rounded-full border border-zinc-200 bg-white hover:bg-zinc-50 flex items-center justify-center text-zinc-700 cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div
@@ -828,12 +862,11 @@ export function StorefrontView({
                 <button
                   type="button"
                   onClick={() => {
-                    setVegOnly(false);
                     setSearchQuery('');
                   }}
                   className="min-h-[44px] px-5 py-2 text-xs font-semibold bg-[#FF5A1F] text-white rounded-full cursor-pointer"
                 >
-                  Reset Filter
+                  Reset Search
                 </button>
               </div>
             ) : (
@@ -843,14 +876,11 @@ export function StorefrontView({
                   const defaultSize = item.sizes && item.sizes.length > 0 ? item.sizes[0] : null;
                   const baseEffective = getEffectivePrice(item, [], defaultSize);
                   const rawBasePrice = defaultSize ? defaultSize.price : item.price;
-                  const hasSizes = Boolean(item.sizes && item.sizes.length > 0);
-                  const hasCustomizations = Boolean(item.customizations && item.customizations.length > 0);
-                  const requiresDetail = hasSizes || hasCustomizations;
 
                   return (
                     <article
                       key={item.id}
-                      className={`bg-white border border-zinc-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs transition-transform ${
+                      className={`bg-white border border-zinc-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs md:hover:shadow-md md:hover:border-zinc-300 transition-all ${
                         !item.available ? 'opacity-65' : ''
                       }`}
                     >
@@ -892,7 +922,7 @@ export function StorefrontView({
                         <button
                           type="button"
                           onClick={() => openDishDetail(item)}
-                          className="text-left space-y-1 cursor-pointer"
+                          className="text-left space-y-1 cursor-pointer block w-full"
                         >
                           <h3 className="text-sm font-bold text-zinc-950 leading-snug line-clamp-1">
                             {item.name}
@@ -903,16 +933,6 @@ export function StorefrontView({
                             <span aria-hidden="true">·</span>
                             <span className="truncate">{item.category}</span>
                           </div>
-                          {requiresDetail && (
-                            <p className="text-[10px] font-semibold text-[#FF5A1F]">
-                              {[
-                                hasSizes ? `${item.sizes!.length} sizes` : '',
-                                hasCustomizations ? `${item.customizations.length} add-ons` : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </p>
-                          )}
                         </button>
 
                         <div className="flex items-center justify-between gap-2 pt-1">
@@ -981,9 +1001,9 @@ export function StorefrontView({
           </section>
         </>
       ) : (
-        /* MENU VIEW: All items grouped by categories + Category quick-jump chips */
-        <section id="menu-catalog" className="space-y-6">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+        /* MENU VIEW: All items grouped by categories + Category quick-jump chips (mobile) / Sticky sidebar (desktop) */
+        <section id="menu-catalog" className="space-y-6 lg:space-y-0 lg:flex lg:items-start lg:gap-8">
+          <div className="flex lg:hidden items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
             {['All', ...categoryNames].map((cat) => {
               const active = selectedMenuCategory === cat;
               const Icon = cat === 'All' ? Utensils : getCategoryIcon(cat);
@@ -1028,6 +1048,70 @@ export function StorefrontView({
             })}
           </div>
 
+          <aside
+            aria-label="Menu categories"
+            className="hidden lg:block w-60 shrink-0 sticky top-24 bg-white border border-zinc-200/80 rounded-3xl p-3 space-y-1"
+          >
+            <p className="px-3 py-1.5 text-xs font-bold text-zinc-500">Categories</p>
+            {['All', ...categoryNames].map((cat) => {
+              const active = selectedMenuCategory === cat;
+              const Icon = cat === 'All' ? Utensils : getCategoryIcon(cat);
+              const catDoc = cat !== 'All' ? categoryMap.get(cat) : undefined;
+              const count =
+                cat === 'All'
+                  ? filteredMenu.length
+                  : filteredMenu.filter((m) => m.category === cat).length;
+
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedMenuCategory(cat);
+                    if (cat !== 'All') {
+                      const anchorId = `menu-cat-${cat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+                      document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    } else {
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  className={`w-full min-h-[42px] px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#FF5A1F] text-white'
+                      : 'text-zinc-800 hover:bg-[#F5F5F7]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
+                        active ? 'bg-white text-[#FF5A1F]' : 'bg-[#F5F5F7] text-zinc-700'
+                      }`}
+                    >
+                      {catDoc?.imageKey ? (
+                        <img
+                          src={catDoc.imageKey}
+                          alt={cat}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Icon className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                    <span className="truncate">{cat}</span>
+                  </span>
+                  <span
+                    className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                      active ? 'text-white/90' : 'text-zinc-400'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </aside>
+
+          <div className="flex-1 min-w-0">
           {groupedMenuByCategory.length === 0 ? (
             <div className="bg-[#F5F5F7] rounded-3xl p-10 text-center space-y-3">
               <p className="text-sm font-semibold text-zinc-800">No dishes match your search.</p>
@@ -1035,7 +1119,6 @@ export function StorefrontView({
                 type="button"
                 onClick={() => {
                   setSelectedMenuCategory('All');
-                  setVegOnly(false);
                   setSearchQuery('');
                 }}
                 className="min-h-[44px] px-5 py-2 text-xs font-semibold bg-[#FF5A1F] text-white rounded-full cursor-pointer"
@@ -1049,7 +1132,7 @@ export function StorefrontView({
                 const anchorId = `menu-cat-${category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
                 const catDoc = categoryMap.get(category);
                 return (
-                  <div key={category} id={anchorId} className="space-y-3 scroll-mt-20">
+                  <div key={category} id={anchorId} className="space-y-3 scroll-mt-24">
                     <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
                       <div className="flex items-center gap-2">
                         {catDoc?.imageKey && (
@@ -1066,22 +1149,17 @@ export function StorefrontView({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
+                    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-5">
                       {catItems.map((item) => {
                         const qty = getCartQuantityForDish(item.id);
                         const defaultSize = item.sizes && item.sizes.length > 0 ? item.sizes[0] : null;
                         const baseEffective = getEffectivePrice(item, [], defaultSize);
                         const rawBasePrice = defaultSize ? defaultSize.price : item.price;
-                        const hasSizes = Boolean(item.sizes && item.sizes.length > 0);
-                        const hasCustomizations = Boolean(
-                          item.customizations && item.customizations.length > 0
-                        );
-                        const requiresDetail = hasSizes || hasCustomizations;
 
                         return (
                           <article
                             key={item.id}
-                            className={`bg-white border border-zinc-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs transition-transform ${
+                            className={`bg-white border border-zinc-200/80 rounded-2xl overflow-hidden flex flex-col justify-between shadow-2xs md:hover:shadow-md md:hover:border-zinc-300 transition-all ${
                               !item.available ? 'opacity-65' : ''
                             }`}
                           >
@@ -1123,7 +1201,7 @@ export function StorefrontView({
                               <button
                                 type="button"
                                 onClick={() => openDishDetail(item)}
-                                className="text-left space-y-1 cursor-pointer"
+                                className="text-left space-y-1 cursor-pointer block w-full"
                               >
                                 <h3 className="text-sm font-bold text-zinc-950 leading-snug line-clamp-1">
                                   {item.name}
@@ -1134,18 +1212,6 @@ export function StorefrontView({
                                   <span aria-hidden="true">·</span>
                                   <span className="truncate">{item.category}</span>
                                 </div>
-                                {requiresDetail && (
-                                  <p className="text-[10px] font-semibold text-[#FF5A1F]">
-                                    {[
-                                      hasSizes ? `${item.sizes!.length} sizes` : '',
-                                      hasCustomizations
-                                        ? `${item.customizations.length} add-ons`
-                                        : '',
-                                    ]
-                                      .filter(Boolean)
-                                      .join(' · ')}
-                                  </p>
-                                )}
                               </button>
 
                               <div className="flex items-center justify-between gap-2 pt-1">
@@ -1207,19 +1273,20 @@ export function StorefrontView({
               })}
             </div>
           )}
+          </div>
         </section>
       )}
 
-      {/* Dish Detail & Customization Sheet */}
+      {/* Dish Detail & Customization Sheet (Bottom sheet mobile, 2-col modal desktop) */}
       {detailItem && (
         <div
-          className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end md:items-center justify-center md:p-6"
           role="dialog"
           aria-modal="true"
           aria-label={detailItem.name}
         >
-          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl overflow-hidden max-h-[92vh] flex flex-col">
-            <div className="relative h-56 sm:h-64 bg-zinc-100 shrink-0">
+          <div className="bg-white w-full md:max-w-3xl rounded-t-3xl md:rounded-3xl overflow-hidden max-h-[92vh] md:max-h-[84vh] flex flex-col md:grid md:grid-cols-12">
+            <div className="relative h-56 md:h-auto md:min-h-[380px] md:col-span-5 bg-zinc-100 shrink-0">
               <DishVisual
                 imageKey={detailItem.imageKey}
                 name={detailItem.name}
@@ -1228,14 +1295,43 @@ export function StorefrontView({
               <button
                 type="button"
                 onClick={() => setDetailItem(null)}
-                className="absolute top-4 left-4 w-10 h-10 rounded-full bg-white shadow-md flex items-center justify-center text-zinc-900 cursor-pointer"
+                className="md:hidden absolute top-4 left-4 w-10 h-10 rounded-full bg-white shadow-md flex items-center justify-center text-zinc-900 cursor-pointer"
                 aria-label="Back to menu"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
+              <button
+                type="button"
+                onClick={() => handleShareItem(detailItem)}
+                className="absolute top-4 right-4 md:right-auto md:left-4 h-10 px-3.5 rounded-full bg-white shadow-md inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-50 cursor-pointer"
+                aria-label={`Share ${detailItem.name}`}
+              >
+                {copiedItemId === detailItem.id ? (
+                  <>
+                    <Check className="w-4 h-4 text-[#22A447]" />
+                    <span className="text-[#22A447]">Link Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-4 h-4 text-[#FF5A1F]" />
+                    <span>Share</span>
+                  </>
+                )}
+              </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="md:col-span-7 flex flex-col min-h-0 flex-1 overflow-hidden">
+            <div className="hidden md:flex items-center justify-end px-5 pt-4 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDetailItem(null)}
+                className="w-9 h-9 rounded-full bg-[#F5F5F7] hover:bg-zinc-200 flex items-center justify-center text-zinc-700 cursor-pointer"
+                aria-label="Close dish details"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 md:pt-2 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1.5">
                   {detailItem.discountPercent > 0 && (
@@ -1429,6 +1525,7 @@ export function StorefrontView({
                     )}`
                   : 'Currently Unavailable'}
               </button>
+            </div>
             </div>
           </div>
         </div>

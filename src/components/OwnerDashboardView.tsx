@@ -15,6 +15,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  Share2,
   Star,
   Trash2,
   Users,
@@ -40,6 +41,7 @@ import {
   TableZone,
 } from '../types';
 import { formatMoney, formatTimestamp, getEffectivePrice } from '../utils/billing';
+import { shareOrCopyItem } from '../utils/shareItem';
 import { generateRandomTableCode } from '../utils/tableCode';
 import {
   deleteCategory,
@@ -145,6 +147,7 @@ export function OwnerDashboardView({
   const [togglingAvailId, setTogglingAvailId] = useState<string | null>(null);
   const [togglingBestSellerId, setTogglingBestSellerId] = useState<string | null>(null);
   const [togglingVegId, setTogglingVegId] = useState<string | null>(null);
+  const [copiedShareItemId, setCopiedShareItemId] = useState<string | null>(null);
 
   // Menu form state (with sizes, best seller, & customizations)
   const [editingMenu, setEditingMenu] = useState<MenuItem | null>(null);
@@ -1655,6 +1658,37 @@ export function OwnerDashboardView({
                             </button>
                             <button
                               type="button"
+                              onClick={async () => {
+                                const res = await shareOrCopyItem(item, settings.restaurantName);
+                                if (res === 'copied' || res === 'shared') {
+                                  setCopiedShareItemId(item.id);
+                                  showToast(`Share link copied for ${item.name}.`);
+                                  window.setTimeout(() => {
+                                    setCopiedShareItemId((prev) => (prev === item.id ? null : prev));
+                                  }, 2200);
+                                }
+                              }}
+                              className={`min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-full border cursor-pointer transition-colors ${
+                                copiedShareItemId === item.id
+                                  ? 'bg-emerald-50 text-[#22A447] border-emerald-200'
+                                  : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
+                              }`}
+                              title="Copy shareable item link"
+                            >
+                              {copiedShareItemId === item.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Share2 className="w-3.5 h-3.5" />
+                                  Share
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => openEditMenuForm(item)}
                               className="min-h-[38px] inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold bg-[#F5F5F7] hover:bg-zinc-200 rounded-full cursor-pointer"
                             >
@@ -1723,7 +1757,7 @@ export function OwnerDashboardView({
               <p className="text-sm font-medium text-zinc-700">No items match your filter</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {availabilityList.map((item) => (
                 <div
                   key={item.id}
@@ -2285,7 +2319,7 @@ export function OwnerDashboardView({
         </div>
       )}
 
-      {/* TAB 6: ORDERS LEDGER (Compact Order ID, Payment, Total -> Click to inspect & update) */}
+      {/* TAB 6: ORDERS LEDGER (Compact Order ID, Payment, Total -> Mobile bottom sheet, Desktop master-detail split) */}
       {tab === 'orders' && (
         <div className="space-y-3">
           {orders.length === 0 ? (
@@ -2296,66 +2330,293 @@ export function OwnerDashboardView({
               </p>
             </div>
           ) : (
-            <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden divide-y divide-zinc-100">
-              <div className="grid grid-cols-12 items-center gap-2 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                <span className="col-span-4">Order ID</span>
-                <span className="col-span-4">Payment</span>
-                <span className="col-span-4 text-right">Total</span>
+            <div className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+              <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-2xl overflow-hidden divide-y divide-zinc-100">
+                <div className="grid grid-cols-12 items-center gap-2 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                  <span className="col-span-4">Order ID</span>
+                  <span className="col-span-4">Payment</span>
+                  <span className="col-span-4 text-right">Total</span>
+                </div>
+
+                {orders.map((order) => {
+                  const paymentBadge =
+                    order.paymentStatus === 'paid'
+                      ? 'Paid'
+                      : order.paymentStatus === 'awaiting_verification'
+                        ? 'Verify'
+                        : 'Due';
+                  const isSelected = selectedOrder?.id === order.id;
+
+                  return (
+                    <button
+                      key={order.id}
+                      type="button"
+                      onClick={() => setSelectedOrderId(order.id)}
+                      className={`w-full grid grid-cols-12 items-center gap-2 px-4 py-3.5 text-left hover:bg-zinc-50 active:bg-zinc-100/70 transition-colors cursor-pointer ${
+                        isSelected ? 'lg:bg-orange-50/70' : ''
+                      }`}
+                    >
+                      <div className="col-span-4 min-w-0">
+                        <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 truncate block">
+                          #{order.orderNumber}
+                        </span>
+                      </div>
+
+                      <div className="col-span-4 min-w-0 flex items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                            order.paymentStatus === 'paid'
+                              ? 'bg-emerald-50 text-[#22A447]'
+                              : order.paymentStatus === 'awaiting_verification'
+                                ? 'bg-orange-50 text-[#FF5A1F]'
+                                : 'bg-[#F5F5F7] text-zinc-700'
+                          }`}
+                        >
+                          {paymentBadge}
+                        </span>
+                      </div>
+
+                      <div className="col-span-4 flex items-center justify-end gap-1.5">
+                        <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 tabular-nums">
+                          {formatMoney(order.totalAmount, cur)}
+                        </span>
+                        <ChevronRight
+                          className={`w-4 h-4 shrink-0 ${
+                            isSelected ? 'text-[#FF5A1F]' : 'text-zinc-400'
+                          }`}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
-              {orders.map((order) => {
-                const paymentBadge =
-                  order.paymentStatus === 'paid'
-                    ? 'Paid'
-                    : order.paymentStatus === 'awaiting_verification'
-                      ? 'Verify'
-                      : 'Due';
-
-                return (
-                  <button
-                    key={order.id}
-                    type="button"
-                    onClick={() => setSelectedOrderId(order.id)}
-                    className="w-full grid grid-cols-12 items-center gap-2 px-4 py-3.5 text-left hover:bg-zinc-50 active:bg-zinc-100/70 transition-colors cursor-pointer"
-                  >
-                    <div className="col-span-4 min-w-0">
-                      <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 truncate block">
-                        #{order.orderNumber}
-                      </span>
-                    </div>
-
-                    <div className="col-span-4 min-w-0 flex items-center gap-1.5">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
-                          order.paymentStatus === 'paid'
-                            ? 'bg-emerald-50 text-[#22A447]'
-                            : order.paymentStatus === 'awaiting_verification'
-                              ? 'bg-orange-50 text-[#FF5A1F]'
-                              : 'bg-[#F5F5F7] text-zinc-700'
-                        }`}
+              {/* Desktop Sticky Order Details Panel */}
+              <div className="hidden lg:block lg:col-span-7 lg:sticky lg:top-24">
+                {selectedOrder ? (
+                  <div className="bg-white border border-zinc-200 rounded-3xl overflow-hidden shadow-2xs">
+                    <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-zinc-500">
+                          {formatTimestamp(selectedOrder.createdAt)}
+                        </p>
+                        <h2 className="text-lg font-bold font-mono text-zinc-950 truncate">
+                          Order #{selectedOrder.orderNumber}
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenReceipt(selectedOrder)}
+                        className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer shrink-0"
                       >
-                        {paymentBadge}
-                      </span>
+                        <Printer className="w-3.5 h-3.5" />
+                        View / Print E-Receipt
+                      </button>
                     </div>
 
-                    <div className="col-span-4 flex items-center justify-end gap-1.5">
-                      <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 tabular-nums">
-                        {formatMoney(order.totalAmount, cur)}
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <div className="p-6 space-y-5 max-h-[calc(100vh-11rem)] overflow-y-auto">
+                      <div className="p-4 rounded-2xl bg-[#F5F5F7] flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-zinc-950 truncate">
+                            {selectedOrder.customerName}
+                          </p>
+                          <p className="text-xs text-zinc-600 truncate">
+                            {selectedOrder.orderType === 'dine-in'
+                              ? `Dine-In · Table ${selectedOrder.tableNumber || ''}`
+                              : selectedOrder.orderType === 'delivery'
+                                ? 'Delivery'
+                                : 'Pickup / Takeaway'}
+                            {selectedOrder.customerPhone ? ` · ${selectedOrder.customerPhone}` : ''}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs font-bold capitalize shrink-0 ${
+                            selectedOrder.status === 'completed'
+                              ? 'bg-emerald-100 text-[#22A447]'
+                              : selectedOrder.status === 'cancelled'
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-white text-zinc-900'
+                          }`}
+                        >
+                          {selectedOrder.status}
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold text-zinc-500">
+                          Items ({selectedOrder.items.reduce((s, it) => s + it.quantity, 0)})
+                        </p>
+                        <div className="border border-zinc-200/80 rounded-2xl divide-y divide-zinc-100">
+                          {selectedOrder.items.map((item, idx) => (
+                            <div
+                              key={`${item.menuItemId}_${idx}`}
+                              className="p-3.5 flex items-start justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <p className="text-sm font-bold text-zinc-950">
+                                  <span className="font-mono text-[#FF5A1F] mr-1.5">
+                                    {item.quantity}×
+                                  </span>
+                                  {item.name}
+                                </p>
+                                {item.customizations && item.customizations.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {item.customizations.map((c, cIdx) => (
+                                      <span
+                                        key={cIdx}
+                                        className="px-2 py-0.5 rounded-full bg-[#F5F5F7] text-[10px] font-medium text-zinc-700"
+                                      >
+                                        {c}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {item.notes && (
+                                  <p className="text-[11px] text-zinc-500">Note: {item.notes}</p>
+                                )}
+                              </div>
+                              <span className="font-mono text-sm font-bold text-zinc-950 tabular-nums shrink-0">
+                                {formatMoney(item.lineTotal, cur)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#F5F5F7] space-y-1 text-xs">
+                        <div className="flex justify-between text-zinc-600">
+                          <span>Subtotal</span>
+                          <span className="font-mono tabular-nums">
+                            {formatMoney(selectedOrder.subtotal, cur)}
+                          </span>
+                        </div>
+                        {selectedOrder.discountAmount > 0 && (
+                          <div className="flex justify-between text-[#22A447] font-semibold">
+                            <span>
+                              Discount {selectedOrder.offerCode ? `(${selectedOrder.offerCode})` : ''}
+                            </span>
+                            <span className="font-mono tabular-nums">
+                              -{formatMoney(selectedOrder.discountAmount, cur)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-sm font-bold text-zinc-950 pt-1.5 border-t border-zinc-200">
+                          <span>Total Amount</span>
+                          <span className="font-mono tabular-nums">
+                            {formatMoney(selectedOrder.totalAmount, cur)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                        <div className="xl:col-span-7 space-y-2">
+                          <p className="text-xs font-bold text-zinc-500">Update Order Status</p>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(
+                              [
+                                { id: 'placed', label: 'Placed' },
+                                { id: 'preparing', label: 'Preparing' },
+                                { id: 'ready', label: 'Ready' },
+                                { id: 'served', label: 'Served' },
+                                { id: 'completed', label: 'Completed' },
+                                { id: 'cancelled', label: 'Cancelled' },
+                              ] as { id: OrderStatus; label: string }[]
+                            ).map((st) => {
+                              const active = selectedOrder.status === st.id;
+                              return (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  disabled={updatingOrderId === selectedOrder.id}
+                                  onClick={() => handleOrderStatusChange(selectedOrder, st.id)}
+                                  className={`min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-60 ${
+                                    active
+                                      ? st.id === 'cancelled'
+                                        ? 'bg-red-600 text-white border-red-600'
+                                        : st.id === 'completed'
+                                          ? 'bg-[#22A447] text-white border-[#22A447]'
+                                          : 'bg-[#FF5A1F] text-white border-[#FF5A1F]'
+                                      : 'bg-white text-zinc-800 border-zinc-200 hover:bg-zinc-50'
+                                  }`}
+                                >
+                                  {st.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="xl:col-span-5 p-4 rounded-2xl border border-zinc-200 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-bold text-zinc-950 capitalize">
+                                {selectedOrder.paymentMethod === 'upi'
+                                  ? 'UPI Payment'
+                                  : selectedOrder.paymentMethod === 'table'
+                                    ? 'Pay at Table'
+                                    : selectedOrder.paymentMethod === 'counter'
+                                      ? selectedOrder.orderType === 'delivery'
+                                        ? 'Pay on Delivery'
+                                        : 'Pay at Counter'
+                                      : selectedOrder.paymentMethod}
+                              </p>
+                              {selectedOrder.paymentRef && (
+                                <p className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                                  Ref: {selectedOrder.paymentRef}
+                                </p>
+                              )}
+                            </div>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                selectedOrder.paymentStatus === 'paid'
+                                  ? 'bg-emerald-50 text-[#22A447]'
+                                  : selectedOrder.paymentStatus === 'awaiting_verification'
+                                    ? 'bg-orange-50 text-[#FF5A1F]'
+                                    : 'bg-[#F5F5F7] text-zinc-700'
+                              }`}
+                            >
+                              {selectedOrder.paymentStatus === 'paid'
+                                ? 'Paid'
+                                : selectedOrder.paymentStatus === 'awaiting_verification'
+                                  ? 'Pending'
+                                  : 'Due'}
+                            </span>
+                          </div>
+
+                          {selectedOrder.paymentStatus !== 'paid' && (
+                            <button
+                              type="button"
+                              disabled={updatingOrderId === selectedOrder.id}
+                              onClick={() => handleConfirmOrderPayment(selectedOrder)}
+                              className="w-full min-h-[42px] rounded-full text-xs font-semibold text-white bg-[#22A447] hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                            >
+                              {selectedOrder.paymentStatus === 'awaiting_verification'
+                                ? 'Verify UPI Paid'
+                                : 'Mark Payment Paid'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </button>
-                );
-              })}
+                  </div>
+                ) : (
+                  <div className="bg-white border border-zinc-200 rounded-3xl p-12 text-center space-y-1.5">
+                    <p className="text-sm font-semibold text-zinc-900">Select an order</p>
+                    <p className="text-xs text-zinc-500">
+                      Click any order on the left to view full item details, update kitchen status, or verify payment.
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Order Details Modal / Mobile Bottom Sheet */}
+      {/* Order Details Mobile Bottom Sheet */}
       {selectedOrder && (
         <div
-          className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="lg:hidden fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`Order ${selectedOrder.orderNumber}`}

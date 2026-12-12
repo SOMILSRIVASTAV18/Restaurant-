@@ -369,7 +369,7 @@ export function SettingsView({ settings }: SettingsViewProps) {
         </form>
 
         {/* Live UPI & Receipt Preview */}
-        <aside className="lg:col-span-4 bg-white border border-zinc-200/80 rounded-3xl p-6 space-y-5 shadow-2xs">
+        <aside className="lg:col-span-4 lg:sticky lg:top-24 bg-white border border-zinc-200/80 rounded-3xl p-6 space-y-5 shadow-2xs">
           <div className="flex items-center gap-2 text-sm font-bold text-zinc-950">
             <QrCode className="w-4 h-4 text-[#FF5A1F]" />
             Live Receipt &amp; UPI Preview

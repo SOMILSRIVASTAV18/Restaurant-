@@ -84,6 +84,11 @@ function RestaurantWorkspace() {
     const params = new URLSearchParams(window.location.search);
     return (params.get('table') || params.get('code') || '').trim();
   });
+  const [pendingSharedItemId, setPendingSharedItemId] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('item') || '').trim();
+  });
   const [entryMode, setEntryMode] = useState<'pending' | 'table' | 'takeaway' | 'delivery'>('pending');
   const [lockedTableId, setLockedTableId] = useState<string>('');
   const [entryError, setEntryError] = useState<string>('');
@@ -181,6 +186,11 @@ function RestaurantWorkspace() {
     [liveTables]
   );
 
+  const sharedPreviewItem = useMemo(
+    () => (pendingSharedItemId ? menuItems.find((m) => m.id === pendingSharedItemId) || null : null),
+    [pendingSharedItemId, menuItems]
+  );
+
   // Resolve scanned QR ?table= / ?code= URL param once live tables load
   useEffect(() => {
     if (!tablesLoaded || !pendingUrlTableParam) return;
@@ -268,13 +278,26 @@ function RestaurantWorkspace() {
 
   const cartCount = cart.reduce((sum, entry) => sum + entry.quantity, 0);
 
+  const clearSharedItemParam = () => {
+    setPendingSharedItemId('');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('item')) {
+        url.searchParams.delete('item');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    }
+  };
+
   const exitToEntryGate = () => {
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.delete('table');
       url.searchParams.delete('code');
+      url.searchParams.delete('item');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
+    setPendingSharedItemId('');
     setCartOpen(false);
     setLockedTableId('');
     setEntryMode('pending');
@@ -338,6 +361,7 @@ function RestaurantWorkspace() {
       <TableEntryGate
         settings={settings}
         tables={tables}
+        sharedItem={sharedPreviewItem}
         initialError={entryError}
         onSelectTable={(table) => {
           setLockedTableId(table.id);
@@ -511,6 +535,8 @@ function RestaurantWorkspace() {
             activeMode={activeView === 'menu' ? 'menu' : 'home'}
             menuCategoryTarget={menuCategoryTarget}
             onClearCategoryTarget={() => setMenuCategoryTarget(null)}
+            sharedItemId={pendingSharedItemId || null}
+            onClearSharedItem={clearSharedItemParam}
             onSwitchToMenu={(categoryName) => {
               setMenuCategoryTarget(categoryName || null);
               setView('menu');

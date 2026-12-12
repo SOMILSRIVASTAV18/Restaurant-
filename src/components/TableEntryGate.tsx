@@ -9,12 +9,15 @@ import {
   Store,
   Truck,
 } from 'lucide-react';
-import { DiningTable, RestaurantSettings } from '../types';
+import { DiningTable, MenuItem, RestaurantSettings } from '../types';
+import { formatMoney, getEffectivePrice } from '../utils/billing';
 import { resolveTableByInput } from '../utils/tableCode';
+import { DishVisual } from './DishVisual';
 
 interface TableEntryGateProps {
   settings: RestaurantSettings;
   tables: DiningTable[];
+  sharedItem?: MenuItem | null;
   initialError?: string;
   onSelectTable: (table: DiningTable) => void;
   onSelectTakeaway: () => void;
@@ -27,6 +30,7 @@ interface TableEntryGateProps {
 export function TableEntryGate({
   settings,
   tables,
+  sharedItem = null,
   initialError = '',
   onSelectTable,
   onSelectTakeaway,
@@ -213,40 +217,82 @@ export function TableEntryGate({
         <span className="text-[11px] font-medium text-zinc-400 shrink-0">Order &amp; Dine</span>
       </header>
 
-      {/* Main Centered Gate */}
-      <main className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-md space-y-6">
-          <div className="text-center space-y-2">
-            {settings.logoUrl ? (
-              <img
-                src={settings.logoUrl}
-                alt={settings.restaurantName}
-                className="h-16 w-auto max-w-[180px] object-contain mx-auto"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-full bg-orange-50 border border-orange-100 mx-auto flex items-center justify-center">
-                <QrCode className="w-8 h-8 text-[#FF5A1F]" />
+      {/* Main Centered Gate (1-col mobile, 2-col split on desktop) */}
+      <main className="flex-1 flex items-center justify-center px-4 py-8 lg:py-12">
+        <div className="w-full max-w-md lg:max-w-5xl lg:grid lg:grid-cols-12 lg:gap-12 lg:items-center space-y-6 lg:space-y-0">
+          <div className="lg:col-span-5 text-center lg:text-left space-y-3 lg:space-y-5">
+            <div className="space-y-2 lg:space-y-3">
+              {settings.logoUrl ? (
+                <img
+                  src={settings.logoUrl}
+                  alt={settings.restaurantName}
+                  className="h-16 lg:h-20 w-auto max-w-[180px] object-contain mx-auto lg:mx-0"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-full bg-orange-50 border border-orange-100 mx-auto lg:mx-0 flex items-center justify-center">
+                  <QrCode className="w-8 h-8 text-[#FF5A1F]" />
+                </div>
+              )}
+              <h1 className="text-2xl lg:text-4xl font-bold tracking-tight text-zinc-950 text-balance">
+                Start Your Order
+              </h1>
+              <p className="text-xs lg:text-sm text-zinc-500 max-w-xs lg:max-w-md mx-auto lg:mx-0 leading-relaxed">
+                {pickupEnabled && deliveryEnabled
+                  ? 'Scan your dining table QR or enter your table code to dine in, or choose pickup or delivery.'
+                  : pickupEnabled
+                    ? 'Scan your dining table QR or enter your table code to dine in, or order for pickup.'
+                    : deliveryEnabled
+                      ? 'Scan your dining table QR or enter your table code to dine in, or order for delivery.'
+                      : 'Scan your dining table QR or enter your table code to open the menu for your table.'}
+              </p>
+            </div>
+
+            {sharedItem && (
+              <div className="bg-orange-50/70 border border-orange-200 rounded-3xl p-3.5 flex items-center gap-3 text-left">
+                <div className="w-16 h-16 rounded-2xl bg-white overflow-hidden shrink-0 border border-orange-100">
+                  <DishVisual
+                    imageKey={sharedItem.imageKey}
+                    name={sharedItem.name}
+                    category={sharedItem.category}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold text-[#FF5A1F]">Shared Item</p>
+                  <p className="text-sm font-bold text-zinc-950 truncate">{sharedItem.name}</p>
+                  <p className="text-xs text-zinc-600 font-mono tabular-nums">
+                    {formatMoney(
+                      getEffectivePrice(sharedItem, [], sharedItem.sizes?.[0] || null),
+                      settings.currencySymbol
+                    )}{' '}
+                    · Choose how to order
+                  </p>
+                </div>
               </div>
             )}
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-950">
-              Start Your Order
-            </h1>
-            <p className="text-xs text-zinc-500 max-w-xs mx-auto leading-relaxed">
-              {pickupEnabled && deliveryEnabled
-                ? 'Scan your dining table QR or enter your table code to dine in, or choose pickup or delivery.'
-                : pickupEnabled
-                  ? 'Scan your dining table QR or enter your table code to dine in, or order for pickup.'
-                  : deliveryEnabled
-                    ? 'Scan your dining table QR or enter your table code to dine in, or order for delivery.'
-                    : 'Scan your dining table QR or enter your table code to open the menu for your table.'}
-            </p>
+
+            <div className="hidden lg:block pt-2 space-y-2 border-t border-zinc-100">
+              {settings.tagline && (
+                <p className="text-xs font-medium text-zinc-700">{settings.tagline}</p>
+              )}
+              <p className="text-xs text-zinc-500">
+                {settings.address} · {settings.openingHours}
+              </p>
+              <button
+                type="button"
+                onClick={isStaffSignedIn && onOpenStaffView ? onOpenStaffView : onStaffLogin}
+                className="text-xs text-zinc-500 hover:text-zinc-900 underline underline-offset-2 cursor-pointer"
+              >
+                {isStaffSignedIn ? 'Open Team Portal' : 'Team Sign In'}
+              </button>
+            </div>
           </div>
 
-          {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-2xl px-4 py-3 text-center">
-              {error}
-            </div>
-          )}
+          <div className="lg:col-span-7 lg:max-w-md lg:w-full lg:ml-auto space-y-6">
+            {error && (
+              <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-2xl px-4 py-3 text-center">
+                {error}
+              </div>
+            )}
 
           {/* Dine-In: Scan QR + Table Code Card */}
           <div className="bg-white border border-zinc-200/90 rounded-3xl p-5 space-y-4 shadow-2xs">
@@ -346,7 +392,7 @@ export function TableEntryGate({
             </div>
           )}
 
-          <div className="text-center space-y-1.5">
+          <div className="text-center space-y-1.5 lg:hidden">
             <p className="text-[11px] text-zinc-400">
               {settings.address} · {settings.openingHours}
             </p>
@@ -357,6 +403,7 @@ export function TableEntryGate({
             >
               {isStaffSignedIn ? 'Open Team Portal' : 'Team Sign In'}
             </button>
+          </div>
           </div>
         </div>
       </main>

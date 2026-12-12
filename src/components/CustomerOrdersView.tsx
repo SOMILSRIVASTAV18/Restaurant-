@@ -79,10 +79,11 @@ export function CustomerOrdersView({
 
     return (
       <div
-        className={`space-y-4 ${
+        className={`space-y-4 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start ${
           isCollapsible ? 'pt-3 border-t border-zinc-100' : 'pb-6 border-b border-zinc-100 last:border-0'
         }`}
       >
+        <div className="space-y-4 lg:col-span-7">
         {/* Order Summary Card */}
         <div className="p-4 rounded-2xl border border-zinc-200/80 bg-white space-y-2.5">
           {order.items.map((item, idx) => (
@@ -205,9 +206,10 @@ export function CustomerOrdersView({
             </div>
           </div>
         </div>
+        </div>
 
         {/* Vertical Order Status Timeline */}
-        <div className="space-y-2">
+        <div className="space-y-2 lg:col-span-5">
           <p className="text-sm font-bold text-zinc-950">Order Status</p>
 
           {isCancelled ? (
@@ -307,7 +309,7 @@ export function CustomerOrdersView({
           </button>
         </div>
       ) : (
-        <div className="space-y-8 max-w-2xl mx-auto">
+        <div className="space-y-8 max-w-2xl lg:max-w-none mx-auto">
           {/* Current Orders */}
           <section className="space-y-4">
             <div className="flex items-center justify-between">
