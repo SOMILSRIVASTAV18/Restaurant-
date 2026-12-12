@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BellRing,
   ChefHat,
   Clock,
   Printer,
@@ -12,6 +13,7 @@ import {
   RestaurantSettings,
 } from '../types';
 import { formatMoney, formatTimestamp } from '../utils/billing';
+import { playOrderBuzzer, unlockBuzzerAudio } from '../utils/orderBuzzer';
 import { updateOrderByStaffOrOwner, updateTableStatus } from '../services/firestoreService';
 
 interface StaffKitchenViewProps {
@@ -109,12 +111,25 @@ export function StaffKitchenView({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F5F5F7] text-xs font-semibold text-zinc-900 self-start sm:self-auto">
-          <ChefHat className="w-4 h-4 text-[#FF5A1F]" />
-          <span>
-            {orders.filter((o) => o.status !== 'completed' && o.status !== 'cancelled').length}{' '}
-            Active Tickets
-          </span>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F5F5F7] text-xs font-semibold text-zinc-900">
+            <ChefHat className="w-4 h-4 text-[#FF5A1F]" />
+            <span>
+              {orders.filter((o) => o.status !== 'completed' && o.status !== 'cancelled').length}{' '}
+              Active Tickets
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              await unlockBuzzerAudio();
+              await playOrderBuzzer({ force: true });
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-orange-50 hover:bg-orange-100 text-[#FF5A1F] text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <BellRing className="w-3.5 h-3.5" />
+            <span>Test Buzzer</span>
+          </button>
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
+  BellRing,
   Check,
   ChevronRight,
   Copy,
@@ -41,6 +42,7 @@ import {
   TableZone,
 } from '../types';
 import { formatMoney, formatTimestamp, getEffectivePrice } from '../utils/billing';
+import { playOrderBuzzer, unlockBuzzerAudio } from '../utils/orderBuzzer';
 import { shareOrCopyItem } from '../utils/shareItem';
 import { generateRandomTableCode } from '../utils/tableCode';
 import {
@@ -769,6 +771,20 @@ export function OwnerDashboardView({
                 : 'Sales, menu, tables, offers, and staff'}
           </p>
         </div>
+
+        {tab === 'orders' && (
+          <button
+            type="button"
+            onClick={async () => {
+              await unlockBuzzerAudio();
+              await playOrderBuzzer({ force: true });
+            }}
+            className="self-start lg:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-orange-50 hover:bg-orange-100 text-[#FF5A1F] text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <BellRing className="w-3.5 h-3.5" />
+            <span>Test Buzzer</span>
+          </button>
+        )}
 
         {!isDedicatedSection && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar">

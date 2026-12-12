@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BellRing,
   CheckCircle2,
   ChefHat,
   ChevronLeft,
@@ -11,6 +12,8 @@ import {
   ShoppingBag,
   User,
   UtensilsCrossed,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
@@ -22,6 +25,14 @@ import { SettingsView } from './components/SettingsView';
 import { PaymentModal } from './components/PaymentModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { TableEntryGate } from './components/TableEntryGate';
+import { formatMoney } from './utils/billing';
+import {
+  isBuzzerMuted,
+  playOrderBuzzer,
+  registerBuzzerGestureUnlock,
+  setBuzzerMuted as persistBuzzerMuted,
+  unlockBuzzerAudio,
+} from './utils/orderBuzzer';
 import { resolveTableByInput } from './utils/tableCode';
 import {
   DEFAULT_SETTINGS,
@@ -101,6 +112,16 @@ function RestaurantWorkspace() {
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
   const [bannerMsg, setBannerMsg] = useState('');
+  const [allOrdersLoaded, setAllOrdersLoaded] = useState(false);
+  const [buzzerMuted, setBuzzerMuted] = useState(() => isBuzzerMuted());
+  const [buzzerBlocked, setBuzzerBlocked] = useState(false);
+  const [incomingOrderAlert, setIncomingOrderAlert] = useState<{
+    orderNumber: string;
+    channelLabel: string;
+    totalAmount: number;
+  } | null>(null);
+  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const ordersBaselineReadyRef = useRef(false);
 
   // Public storefront subscriptions
   useEffect(() => {
@@ -139,10 +160,72 @@ function RestaurantWorkspace() {
   useEffect(() => {
     if (!authReady || !user || !isStaff) {
       setAllOrders([]);
+      setAllOrdersLoaded(false);
+      knownOrderIdsRef.current.clear();
+      ordersBaselineReadyRef.current = false;
+      setIncomingOrderAlert(null);
       return;
     }
-    return subscribeAllOrders(setAllOrders);
+    return subscribeAllOrders((list) => {
+      setAllOrders(list);
+      setAllOrdersLoaded(true);
+    });
   }, [authReady, user, isStaff]);
+
+  // Unlock browser Web Audio on any staff/owner interaction for reliable order buzzers
+  useEffect(() => {
+    if (!authReady || !user || !isStaff) return;
+    return registerBuzzerGestureUnlock();
+  }, [authReady, user, isStaff]);
+
+  // Trigger buzzer sound & live alert banner whenever a new order arrives for Owner or Kitchen
+  useEffect(() => {
+    if (!authReady || !user || !isStaff || !allOrdersLoaded) return;
+
+    if (!ordersBaselineReadyRef.current) {
+      knownOrderIdsRef.current = new Set(allOrders.map((o) => o.id));
+      ordersBaselineReadyRef.current = true;
+      return;
+    }
+
+    const newlyArrived = allOrders.filter((o) => !knownOrderIdsRef.current.has(o.id));
+    if (newlyArrived.length === 0) return;
+
+    newlyArrived.forEach((o) => knownOrderIdsRef.current.add(o.id));
+
+    const freshActiveOrders = newlyArrived.filter(
+      (o) => o.status !== 'completed' && o.status !== 'cancelled'
+    );
+    if (freshActiveOrders.length === 0) return;
+
+    const latestOrder = freshActiveOrders[0];
+    const channelLabel =
+      latestOrder.orderType === 'dine-in'
+        ? `Table ${latestOrder.tableNumber || ''}`.trim()
+        : latestOrder.orderType === 'delivery'
+          ? 'Delivery'
+          : 'Pickup';
+
+    setIncomingOrderAlert({
+      orderNumber: latestOrder.orderNumber,
+      channelLabel,
+      totalAmount: latestOrder.totalAmount,
+    });
+
+    void playOrderBuzzer().then((res) => {
+      if (res === 'blocked') {
+        setBuzzerBlocked(true);
+      } else if (res === 'played') {
+        setBuzzerBlocked(false);
+      }
+    });
+  }, [allOrders, allOrdersLoaded, authReady, user, isStaff]);
+
+  useEffect(() => {
+    if (!incomingOrderAlert || buzzerBlocked) return;
+    const timer = window.setTimeout(() => setIncomingOrderAlert(null), 6500);
+    return () => window.clearTimeout(timer);
+  }, [incomingOrderAlert, buzzerBlocked]);
 
   useEffect(() => {
     if (!authReady || !user || !isOwner) {
@@ -473,6 +556,31 @@ function RestaurantWorkspace() {
           <div className="flex items-center gap-2 shrink-0">
             {isStaff ? (
               <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextMuted = !buzzerMuted;
+                    setBuzzerMuted(nextMuted);
+                    persistBuzzerMuted(nextMuted);
+                    if (!nextMuted) {
+                      await unlockBuzzerAudio();
+                      const res = await playOrderBuzzer({ force: true });
+                      setBuzzerBlocked(res === 'blocked');
+                    }
+                  }}
+                  aria-label={buzzerMuted ? 'Unmute order buzzer' : 'Mute order buzzer'}
+                  title={buzzerMuted ? 'Order Buzzer Muted (tap to enable)' : 'Order Buzzer On (tap to mute)'}
+                  className={`relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                    buzzerMuted
+                      ? 'bg-[#F5F5F7] text-zinc-500 hover:bg-zinc-200'
+                      : 'bg-orange-50 text-[#FF5A1F] hover:bg-orange-100'
+                  }`}
+                >
+                  {buzzerMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  {!buzzerMuted && incomingOrderAlert && (
+                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF5A1F] animate-ping" />
+                  )}
+                </button>
                 {isOwner && (
                   <button
                     type="button"
@@ -527,6 +635,58 @@ function RestaurantWorkspace() {
         {bannerMsg && (
           <div className="mb-5 bg-orange-50 border border-orange-200 text-zinc-900 text-xs font-semibold rounded-2xl px-4 py-3">
             {bannerMsg}
+          </div>
+        )}
+
+        {isStaff && incomingOrderAlert && (
+          <div className="mb-5 bg-[#FF5A1F] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BellRing className="w-4 h-4 shrink-0 animate-bounce" />
+              <p className="text-xs sm:text-sm font-semibold truncate">
+                New Order #{incomingOrderAlert.orderNumber} · {incomingOrderAlert.channelLabel} ·{' '}
+                {formatMoney(incomingOrderAlert.totalAmount, settings.currencySymbol)}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {buzzerBlocked && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await unlockBuzzerAudio();
+                    const res = await playOrderBuzzer({ force: true });
+                    setBuzzerBlocked(res === 'blocked');
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-white text-[#FF5A1F] text-xs font-bold cursor-pointer"
+                >
+                  Enable Sound
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isOwner) {
+                    setOwnerTab('orders');
+                    setView('owner');
+                  } else {
+                    setView('staff');
+                  }
+                  setIncomingOrderAlert(null);
+                }}
+                className="px-3 py-1.5 rounded-full bg-zinc-950/20 hover:bg-zinc-950/30 text-white text-xs font-semibold cursor-pointer"
+              >
+                View
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIncomingOrderAlert(null);
+                  setBuzzerBlocked(false);
+                }}
+                className="px-2 py-1 text-xs text-white/85 hover:text-white cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
