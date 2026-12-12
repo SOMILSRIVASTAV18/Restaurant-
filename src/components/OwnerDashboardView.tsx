@@ -11,16 +11,19 @@ import {
   Printer,
   QrCode,
   Search,
+  Star,
   Trash2,
   Users,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { DishImageUploader } from './DishImageUploader';
+import { DishVisual } from './DishVisual';
 import {
   DiningTable,
   MenuCategoryDoc,
   MenuCustomization,
   MenuItem,
+  MenuSizeOption,
   Offer,
   Order,
   OrderStatus,
@@ -44,6 +47,7 @@ import {
   saveStaffMember,
   saveTable,
   toggleMenuItemAvailability,
+  toggleMenuItemBestSeller,
   toggleOfferActive,
   updateOrderByStaffOrOwner,
   updateTableStatus,
@@ -90,11 +94,13 @@ export function OwnerDashboardView({
   // Category creation state
   const [newCategoryName, setNewCategoryName] = useState('');
 
-  // Availability search/filter
+  // Availability search/filter & busy lock
   const [availSearch, setAvailSearch] = useState('');
   const [availCategory, setAvailCategory] = useState('All');
+  const [togglingAvailId, setTogglingAvailId] = useState<string | null>(null);
+  const [togglingBestSellerId, setTogglingBestSellerId] = useState<string | null>(null);
 
-  // Menu form state (with customizations!)
+  // Menu form state (with sizes, best seller, & customizations)
   const [editingMenu, setEditingMenu] = useState<MenuItem | null>(null);
   const [showMenuForm, setShowMenuForm] = useState(false);
   const [mName, setMName] = useState('');
@@ -105,8 +111,12 @@ export function OwnerDashboardView({
   const [mPrep, setMPrep] = useState('15');
   const [mVeg, setMVeg] = useState(true);
   const [mSpecial, setMSpecial] = useState(false);
+  const [mBestSeller, setMBestSeller] = useState(false);
   const [mAvailable, setMAvailable] = useState(true);
   const [mImageKey, setMImageKey] = useState('truffle_pasta');
+  const [mSizes, setMSizes] = useState<MenuSizeOption[]>([]);
+  const [newSizeName, setNewSizeName] = useState('');
+  const [newSizePrice, setNewSizePrice] = useState('');
   const [mCustomizations, setMCustomizations] = useState<MenuCustomization[]>([]);
   const [newOptName, setNewOptName] = useState('');
   const [newOptPrice, setNewOptPrice] = useState('0');
@@ -122,6 +132,7 @@ export function OwnerDashboardView({
   const [oVal, setOVal] = useState('10');
   const [oMin, setOMin] = useState('500');
   const [oActive, setOActive] = useState(true);
+  const [oImageKey, setOImageKey] = useState('');
 
   // Table form & QR state
   const [tNumber, setTNumber] = useState('');
@@ -280,8 +291,12 @@ export function OwnerDashboardView({
     setMPrep('15');
     setMVeg(true);
     setMSpecial(false);
+    setMBestSeller(false);
     setMAvailable(true);
     setMImageKey('truffle_pasta');
+    setMSizes([]);
+    setNewSizeName('');
+    setNewSizePrice('');
     setMCustomizations([]);
     setNewOptName('');
     setNewOptPrice('0');
@@ -299,13 +314,32 @@ export function OwnerDashboardView({
     setMPrep(String(item.prepTimeMinutes));
     setMVeg(item.isVeg);
     setMSpecial(item.isChefSpecial);
+    setMBestSeller(Boolean(item.isBestSeller));
     setMAvailable(item.available);
     setMImageKey(item.imageKey || 'svg_sides');
+    setMSizes(Array.isArray(item.sizes) ? item.sizes : []);
+    setNewSizeName('');
+    setNewSizePrice('');
     setMCustomizations(Array.isArray(item.customizations) ? item.customizations : []);
     setNewOptName('');
     setNewOptPrice('0');
     setNewOptGroup('Add-ons');
     setShowMenuForm(true);
+  };
+
+  const addSizeOption = () => {
+    if (!newSizeName.trim()) return;
+    const price = Math.max(0, Number(newSizePrice) || Number(mPrice) || 0);
+    setMSizes((prev) => [
+      ...prev,
+      {
+        id: `sz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: newSizeName.trim(),
+        price,
+      },
+    ]);
+    setNewSizeName('');
+    setNewSizePrice('');
   };
 
   const addCustomizationOption = () => {
@@ -328,6 +362,17 @@ export function OwnerDashboardView({
     setError('');
     try {
       await ensureLiveCatalog();
+      const finalSizes = newSizeName.trim()
+        ? [
+            ...mSizes,
+            {
+              id: `sz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: newSizeName.trim(),
+              price: Math.max(0, Number(newSizePrice) || Number(mPrice) || 0),
+            },
+          ]
+        : mSizes;
+
       // Include any pending typed customization option automatically so users never lose unsaved typing
       const finalCustomizations = newOptName.trim()
         ? [
@@ -346,14 +391,16 @@ export function OwnerDashboardView({
           name: mName,
           description: mDesc,
           category: mCat,
-          price: Number(mPrice),
+          price: finalSizes.length > 0 ? finalSizes[0].price : Number(mPrice),
           discountPercent: Number(mDiscount),
           available: mAvailable,
           isVeg: mVeg,
           isChefSpecial: mSpecial,
+          isBestSeller: mBestSeller,
           prepTimeMinutes: Number(mPrep),
           imageKey: mImageKey,
           tags: [mVeg ? 'Veg' : 'Non-Veg'],
+          sizes: finalSizes,
           customizations: finalCustomizations,
         },
         editingMenu?.id,
@@ -363,6 +410,36 @@ export function OwnerDashboardView({
       showToast(editingMenu ? 'Dish updated.' : `Dish added to ${mCat}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save dish.');
+    }
+  };
+
+  const handleToggleAvailability = async (item: MenuItem) => {
+    setError('');
+    setTogglingAvailId(item.id);
+    try {
+      await ensureLiveCatalog();
+      await toggleMenuItemAvailability(item);
+      showToast(`${item.name} marked ${!item.available ? 'Available' : 'Unavailable'}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update availability.');
+    } finally {
+      setTogglingAvailId(null);
+    }
+  };
+
+  const handleToggleBestSeller = async (item: MenuItem) => {
+    setError('');
+    setTogglingBestSellerId(item.id);
+    try {
+      await ensureLiveCatalog();
+      await toggleMenuItemBestSeller(item);
+      showToast(
+        `${item.name} ${!item.isBestSeller ? 'added to' : 'removed from'} Home Best Sellers.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update Best Seller status.');
+    } finally {
+      setTogglingBestSellerId(null);
     }
   };
 
@@ -376,6 +453,7 @@ export function OwnerDashboardView({
     setOVal('15');
     setOMin('500');
     setOActive(true);
+    setOImageKey('');
     setShowOfferForm(true);
   };
 
@@ -388,6 +466,7 @@ export function OwnerDashboardView({
     setOVal(String(offer.discountValue));
     setOMin(String(offer.minOrderAmount));
     setOActive(offer.active);
+    setOImageKey(offer.imageKey || '');
     setShowOfferForm(true);
   };
 
@@ -405,6 +484,7 @@ export function OwnerDashboardView({
           discountValue: Number(oVal),
           minOrderAmount: Number(oMin),
           active: oActive,
+          imageKey: oImageKey,
         },
         editingOffer?.id,
         editingOffer?.createdAt
@@ -748,8 +828,15 @@ export function OwnerDashboardView({
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-zinc-900">Dishes &amp; Customizations</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-zinc-900">
+                Dishes, Sizes &amp; Home Best Sellers
+              </h2>
+              <p className="text-xs text-zinc-500">
+                {menuItems.filter((m) => m.isBestSeller).length} dishes featured on customer Home Best Sellers
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => openNewMenuForm()}
@@ -760,7 +847,7 @@ export function OwnerDashboardView({
             </button>
           </div>
 
-          {/* Add/Edit Dish & Customization Modal (Immediately visible on mobile & desktop) */}
+          {/* Add/Edit Dish, Sizes & Customization Modal */}
           {showMenuForm && (
             <div
               className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
@@ -838,14 +925,18 @@ export function OwnerDashboardView({
                       Base Price ({cur})
                     </label>
                     <input
-                      required
+                      required={mSizes.length === 0}
                       type="number"
                       min="0"
                       step="0.01"
-                      value={mPrice}
+                      value={mSizes.length > 0 ? String(mSizes[0].price) : mPrice}
+                      disabled={mSizes.length > 0}
                       onChange={(e) => setMPrice(e.target.value)}
-                      className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl"
+                      className="w-full min-h-[42px] px-3 text-sm font-mono border border-zinc-300 rounded-xl disabled:bg-zinc-100 disabled:text-zinc-500"
                     />
+                    {mSizes.length > 0 && (
+                      <p className="text-[10px] text-zinc-500 mt-1">Uses first size price</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-zinc-700 mb-1">
@@ -878,6 +969,14 @@ export function OwnerDashboardView({
                       <input type="checkbox" checked={mVeg} onChange={(e) => setMVeg(e.target.checked)} />
                       Vegetarian
                     </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-[#FF5A1F]">
+                      <input
+                        type="checkbox"
+                        checked={mBestSeller}
+                        onChange={(e) => setMBestSeller(e.target.checked)}
+                      />
+                      Show on Home Best Sellers
+                    </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
@@ -897,14 +996,92 @@ export function OwnerDashboardView({
                   </div>
                 </div>
 
+                {/* Dish Sizes / Portions Builder */}
+                <div className="border-t border-zinc-200 pt-4 space-y-3">
+                  <div>
+                    <h4 className="text-xs font-semibold text-zinc-900">
+                      Sizes / Portions (Optional)
+                    </h4>
+                    <p className="text-[11px] text-zinc-500">
+                      Add size choices with their own prices (e.g., Small {cur}250, Medium {cur}420, Large {cur}590).
+                    </p>
+                  </div>
+
+                  {mSizes.length > 0 && (
+                    <div className="space-y-1.5">
+                      {mSizes.map((sz) => (
+                        <div
+                          key={sz.id}
+                          className="flex items-center justify-between gap-3 px-3 py-2 bg-orange-50/50 border border-orange-200/70 rounded-xl text-xs"
+                        >
+                          <span className="font-semibold text-zinc-900">{sz.name}</span>
+                          <div className="flex items-center gap-3">
+                            <span className="font-mono font-bold text-[#FF5A1F]">
+                              {formatMoney(sz.price, cur)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMSizes((prev) => prev.filter((itemSz) => itemSz.id !== sz.id))
+                              }
+                              className="text-zinc-400 hover:text-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    <input
+                      type="text"
+                      value={newSizeName}
+                      onChange={(e) => setNewSizeName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addSizeOption();
+                        }
+                      }}
+                      placeholder='Size name (e.g. "8 inch - Small" or "Half")'
+                      maxLength={60}
+                      className="sm:col-span-6 min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={newSizePrice}
+                      onChange={(e) => setNewSizePrice(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addSizeOption();
+                        }
+                      }}
+                      placeholder={`Size Price (${cur})`}
+                      className="sm:col-span-4 min-h-[40px] px-3 text-xs font-mono border border-zinc-300 rounded-xl"
+                    />
+                    <button
+                      type="button"
+                      onClick={addSizeOption}
+                      className="sm:col-span-2 min-h-[40px] px-3 py-2 text-xs font-semibold bg-[#F5F5F7] hover:bg-zinc-200 text-zinc-900 rounded-xl cursor-pointer whitespace-nowrap"
+                    >
+                      + Size
+                    </button>
+                  </div>
+                </div>
+
                 {/* Dish Customizations Builder */}
                 <div className="border-t border-zinc-200 pt-4 space-y-3">
                   <div>
                     <h4 className="text-xs font-semibold text-zinc-900">
-                      Customization Options (Add-ons, Spice Level, Crust, Portions)
+                      Customizations &amp; Add-ons (Optional)
                     </h4>
                     <p className="text-[11px] text-zinc-500">
-                      Customers can select these options before adding the dish to their cart.
+                      Customers can pick add-ons, toppings, or spice levels before adding the dish to their cart.
                     </p>
                   </div>
 
@@ -1037,8 +1214,13 @@ export function OwnerDashboardView({
                           className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-zinc-50/70"
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-medium text-zinc-950">{item.name}</span>
+                              {item.isBestSeller && (
+                                <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#FF5A1F] text-[10px] font-bold">
+                                  Best Seller
+                                </span>
+                              )}
                               {!item.available && (
                                 <span className="text-[11px] font-semibold text-red-700">
                                   Unavailable
@@ -1046,21 +1228,55 @@ export function OwnerDashboardView({
                               )}
                             </div>
                             <p className="text-xs text-zinc-500 mt-0.5">
-                              {formatMoney(getEffectivePrice(item), cur)}
+                              {formatMoney(getEffectivePrice(item, [], item.sizes?.[0]), cur)}
+                              {item.sizes?.length ? ` · ${item.sizes.length} sizes` : ''}
                               {item.customizations?.length
-                                ? ` · ${item.customizations.length} customizations`
+                                ? ` · ${item.customizations.length} add-ons`
                                 : ''}
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={togglingBestSellerId === item.id}
+                              onClick={() => handleToggleBestSeller(item)}
+                              className={`min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-full border cursor-pointer transition-colors disabled:opacity-60 ${
+                                item.isBestSeller
+                                  ? 'bg-[#FF5A1F] text-white border-[#FF5A1F]'
+                                  : 'bg-white text-zinc-600 border-zinc-200 hover:border-orange-300'
+                              }`}
+                            >
+                              <Star className="w-3.5 h-3.5" />
+                              {togglingBestSellerId === item.id
+                                ? 'Saving...'
+                                : item.isBestSeller
+                                  ? 'Best Seller'
+                                  : 'Make Best Seller'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={togglingAvailId === item.id}
+                              onClick={() => handleToggleAvailability(item)}
+                              className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-full border cursor-pointer transition-colors disabled:opacity-60 ${
+                                item.available
+                                  ? 'bg-emerald-50 text-[#22A447] border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                              }`}
+                            >
+                              {togglingAvailId === item.id
+                                ? 'Updating...'
+                                : item.available
+                                  ? 'Available'
+                                  : 'Unavailable'}
+                            </button>
                             <button
                               type="button"
                               onClick={() => openEditMenuForm(item)}
                               className="min-h-[38px] inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold bg-[#F5F5F7] hover:bg-zinc-200 rounded-full cursor-pointer"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
-                              Edit / Customizations
+                              Edit / Sizes
                             </button>
                             <button
                               type="button"
@@ -1144,27 +1360,19 @@ export function OwnerDashboardView({
 
                 <button
                   type="button"
-                  onClick={async () => {
-                    setError('');
-                    try {
-                      await ensureLiveCatalog();
-                      await toggleMenuItemAvailability(item);
-                      showToast(
-                        `${item.name} marked ${!item.available ? 'Available' : 'Unavailable'}.`
-                      );
-                    } catch (err) {
-                      setError(
-                        err instanceof Error ? err.message : 'Unable to update availability.'
-                      );
-                    }
-                  }}
-                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold rounded-full border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  disabled={togglingAvailId === item.id}
+                  onClick={() => handleToggleAvailability(item)}
+                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold rounded-full border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
                     item.available
                       ? 'bg-[#22A447] text-white border-[#22A447] hover:bg-emerald-700'
                       : 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100'
                   }`}
                 >
-                  {item.available ? 'Available (Tap to Pause)' : 'Unavailable · Sold Out'}
+                  {togglingAvailId === item.id
+                    ? 'Updating...'
+                    : item.available
+                      ? 'Available (Tap to Pause)'
+                      : 'Unavailable · Sold Out'}
                 </button>
               </div>
             ))}
@@ -1435,6 +1643,15 @@ export function OwnerDashboardView({
                   />
                 </div>
               </div>
+              <DishImageUploader
+                imageKey={oImageKey}
+                dishName={oTitle || oCode || 'Exclusive Offer'}
+                category="Offer"
+                label="Exclusive Offer Image (Upload, Camera Capture, or Preset)"
+                allowClear
+                onChange={setOImageKey}
+              />
+
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -1459,19 +1676,30 @@ export function OwnerDashboardView({
                 key={offer.id}
                 className="bg-white border border-zinc-200 rounded-2xl p-5 flex items-start justify-between gap-4"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-mono font-bold text-[#FF5A1F]">{offer.code}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-zinc-500">
-                      {offer.discountType === 'percent'
-                        ? `${offer.discountValue}% off`
-                        : `${formatMoney(offer.discountValue, cur)} off`}{' '}
-                      (Min {formatMoney(offer.minOrderAmount, cur)})
-                    </span>
+                <div className="flex items-start gap-3.5 min-w-0">
+                  {offer.imageKey && (
+                    <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#F5F5F7] border border-zinc-200 shrink-0">
+                      <DishVisual
+                        imageKey={offer.imageKey}
+                        name={offer.title}
+                        category="Offer"
+                      />
+                    </div>
+                  )}
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-mono font-bold text-[#FF5A1F]">{offer.code}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-zinc-500">
+                        {offer.discountType === 'percent'
+                          ? `${offer.discountValue}% off`
+                          : `${formatMoney(offer.discountValue, cur)} off`}{' '}
+                        (Min {formatMoney(offer.minOrderAmount, cur)})
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-zinc-900">{offer.title}</p>
+                    <p className="text-xs text-zinc-600">{offer.description}</p>
                   </div>
-                  <p className="text-sm font-semibold text-zinc-900">{offer.title}</p>
-                  <p className="text-xs text-zinc-600">{offer.description}</p>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">

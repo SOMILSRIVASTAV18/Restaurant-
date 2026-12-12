@@ -76,7 +76,7 @@ service cloud.firestore {
           'restaurantName', 'tagline', 'description', 'address', 'phone',
           'email', 'upiId', 'upiPayeeName', 'currencySymbol',
           'taxRatePercent', 'serviceChargePercent', 'openingHours',
-          'receiptFooter', 'updatedAt'
+          'receiptFooter', 'logoUrl', 'deliveryEnabled', 'updatedAt'
         ])
         && data.restaurantName is string && data.restaurantName.size() >= 1 && data.restaurantName.size() <= 100
         && data.tagline is string && data.tagline.size() <= 160
@@ -91,6 +91,8 @@ service cloud.firestore {
         && data.serviceChargePercent is number && data.serviceChargePercent >= 0 && data.serviceChargePercent <= 30
         && data.openingHours is string && data.openingHours.size() <= 120
         && data.receiptFooter is string && data.receiptFooter.size() <= 240
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000))
+        && (!('deliveryEnabled' in data) || data.deliveryEnabled is bool)
         && data.updatedAt is timestamp;
     }
 
@@ -111,8 +113,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'name', 'description', 'category', 'price', 'discountPercent',
-          'available', 'isVeg', 'isChefSpecial', 'prepTimeMinutes',
-          'imageKey', 'tags', 'customizations', 'createdAt', 'updatedAt'
+          'available', 'isVeg', 'isChefSpecial', 'isBestSeller', 'prepTimeMinutes',
+          'imageKey', 'tags', 'sizes', 'customizations', 'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.description is string && data.description.size() <= 400
@@ -122,10 +124,12 @@ service cloud.firestore {
         && data.available is bool
         && data.isVeg is bool
         && data.isChefSpecial is bool
+        && (!('isBestSeller' in data) || data.isBestSeller is bool)
         && data.prepTimeMinutes is number && data.prepTimeMinutes >= 1 && data.prepTimeMinutes <= 240
         && data.imageKey is string && data.imageKey.size() <= 250000
         && data.tags is list && data.tags.size() <= 6
         && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+        && (!('sizes' in data) || (data.sizes is list && data.sizes.size() <= 10 && (data.sizes.size() == 0 || data.sizes[0] is map)))
         && data.customizations is list && data.customizations.size() <= 15
         && (data.customizations.size() == 0 || data.customizations[0] is map)
         && data.createdAt is timestamp
@@ -139,7 +143,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'code', 'title', 'description', 'discountType',
-          'discountValue', 'minOrderAmount', 'active', 'createdAt', 'updatedAt'
+          'discountValue', 'minOrderAmount', 'active', 'imageKey', 'createdAt', 'updatedAt'
         ])
         && data.code is string && data.code.size() >= 2 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
@@ -148,6 +152,7 @@ service cloud.firestore {
         && data.discountValue is number && data.discountValue > 0 && data.discountValue <= 50000
         && data.minOrderAmount is number && data.minOrderAmount >= 0 && data.minOrderAmount <= 100000
         && data.active is bool
+        && (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 250000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -254,7 +259,7 @@ service cloud.firestore {
         && isOwner();
       allow update: if isValidId(categoryId)
         && isValidCategory(incoming())
-        && incoming().createdAt == existing().createdAt
+        && (('createdAt' in existing() && existing().createdAt is timestamp) ? incoming().createdAt == existing().createdAt : incoming().createdAt == request.time)
         && incoming().updatedAt == request.time
         && isOwner();
       allow delete: if isValidId(categoryId) && isOwner();
@@ -270,7 +275,7 @@ service cloud.firestore {
         && isOwner();
       allow update: if isValidId(itemId)
         && isValidMenuItem(incoming())
-        && incoming().createdAt == existing().createdAt
+        && (('createdAt' in existing() && existing().createdAt is timestamp) ? incoming().createdAt == existing().createdAt : incoming().createdAt == request.time)
         && incoming().updatedAt == request.time
         && isOwner();
       allow delete: if isValidId(itemId) && isOwner();
@@ -286,7 +291,7 @@ service cloud.firestore {
         && isOwner();
       allow update: if isValidId(offerId)
         && isValidOffer(incoming())
-        && incoming().createdAt == existing().createdAt
+        && (('createdAt' in existing() && existing().createdAt is timestamp) ? incoming().createdAt == existing().createdAt : incoming().createdAt == request.time)
         && incoming().updatedAt == request.time
         && isOwner();
       allow delete: if isValidId(offerId) && isOwner();
@@ -343,7 +348,7 @@ service cloud.firestore {
             isStaff()
             && existing().status != 'cancelled'
             && existing().status != 'completed'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'paymentRef', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
           || (
             existing().status != 'cancelled'

@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 
-export type WorkspaceView = 'storefront' | 'orders' | 'staff' | 'owner' | 'settings';
+export type WorkspaceView = 'storefront' | 'menu' | 'orders' | 'staff' | 'owner' | 'settings';
 
 export type MenuCategory = string;
 
@@ -47,6 +47,7 @@ export const FIELD_LIMITS = {
   notesMax: 400,
   maxOrderItems: 30,
   maxCustomizations: 15,
+  maxSizes: 10,
   idPattern: /^[a-zA-Z0-9_\-]+$/,
 } as const;
 
@@ -64,6 +65,8 @@ export interface RestaurantSettings {
   serviceChargePercent: number;
   openingHours: string;
   receiptFooter: string;
+  logoUrl?: string;
+  deliveryEnabled?: boolean;
   updatedAt?: Timestamp;
 }
 
@@ -73,6 +76,12 @@ export interface MenuCategoryDoc {
   sortOrder: number;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+}
+
+export interface MenuSizeOption {
+  id: string;
+  name: string;
+  price: number;
 }
 
 export interface MenuCustomization {
@@ -92,9 +101,11 @@ export interface MenuItem {
   available: boolean;
   isVeg: boolean;
   isChefSpecial: boolean;
+  isBestSeller?: boolean;
   prepTimeMinutes: number;
   imageKey: string;
   tags: string[];
+  sizes?: MenuSizeOption[];
   customizations: MenuCustomization[];
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -109,6 +120,7 @@ export interface Offer {
   discountValue: number;
   minOrderAmount: number;
   active: boolean;
+  imageKey?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -176,6 +188,7 @@ export interface CartItem {
   cartKey: string;
   menuItem: MenuItem;
   quantity: number;
+  selectedSize?: MenuSizeOption | null;
   selectedCustomizations: MenuCustomization[];
   notes: string;
 }

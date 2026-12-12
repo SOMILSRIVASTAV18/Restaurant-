@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ChefHat,
+  ChevronLeft,
   ClipboardList,
   Home,
   LayoutDashboard,
@@ -8,6 +9,7 @@ import {
   Settings,
   ShoppingBag,
   User,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
@@ -31,6 +33,7 @@ import {
   getGuestOrderIds,
   getStoredGuestProfile,
   publishStarterRestaurantCatalog,
+  saveStoredGuestProfile,
   subscribeAllOrders,
   subscribeCategories,
   subscribeGuestOrders,
@@ -86,6 +89,8 @@ function RestaurantWorkspace() {
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [menuCategoryTarget, setMenuCategoryTarget] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
   const [bannerMsg, setBannerMsg] = useState('');
@@ -147,7 +152,9 @@ function RestaurantWorkspace() {
       setRedirectToStaffAfterLogin(false);
     }
     if (isOwner) {
-      setView((prev) => (prev === 'storefront' || prev === 'orders' ? 'owner' : prev));
+      setView((prev) =>
+        prev === 'storefront' || prev === 'menu' || prev === 'orders' ? 'owner' : prev
+      );
     } else {
       setView('staff');
     }
@@ -206,9 +213,19 @@ function RestaurantWorkspace() {
     if (tablesLoaded && entryMode === 'table' && lockedTableId && !lockedTable) {
       setEntryMode('pending');
       setLockedTableId('');
-      setEntryError('This table is no longer available. Scan another table QR or choose Pickup / Takeaway.');
+      setEntryError('This table is no longer available. Scan another table QR or enter a valid code.');
     }
   }, [tablesLoaded, entryMode, lockedTableId, lockedTable]);
+
+  // If admin disables delivery/takeaway live while a customer is in takeaway mode, return to gate
+  useEffect(() => {
+    if (liveSettings && liveSettings.deliveryEnabled === false && entryMode === 'takeaway') {
+      setCartOpen(false);
+      setLockedTableId('');
+      setEntryMode('pending');
+      setEntryError('Pickup & delivery ordering is currently disabled. Please scan or enter your table code.');
+    }
+  }, [liveSettings, entryMode]);
 
   // Merge guest orders & signed-in orders deduplicated by ID
   const customerOrders = useMemo(() => {
@@ -262,13 +279,11 @@ function RestaurantWorkspace() {
         { id: 'settings', label: 'Settings' },
       ]
     : isStaff
-      ? [{ id: 'staff', label: 'Kitchen & Floor' }]
+      ? [{ id: 'staff', label: 'Kitchen' }]
       : [
-          { id: 'storefront', label: 'Menu' },
-          {
-            id: 'orders',
-            label: `Orders${customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}`,
-          },
+          { id: 'storefront', label: 'Home' },
+          { id: 'menu', label: 'Menu' },
+          { id: 'orders', label: `Orders${customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}` },
         ];
 
   const activeView: WorkspaceView = isOwner
@@ -277,9 +292,15 @@ function RestaurantWorkspace() {
       : 'owner'
     : isStaff
       ? 'staff'
-      : view === 'orders'
-        ? 'orders'
+      : view === 'orders' || view === 'menu'
+        ? view
         : 'storefront';
+
+  const loggedInDisplayName =
+    user?.displayName?.trim() || (user?.email ? user.email.split('@')[0] : '');
+  const headerProfileLabel = user
+    ? loggedInDisplayName || 'Account'
+    : guestName.trim() || 'Profile';
 
   // Loading state while resolving a scanned QR ?table= link from Firestore (customers only)
   if (!isStaff && pendingUrlTableParam && !tablesLoaded) {
@@ -328,9 +349,16 @@ function RestaurantWorkspace() {
           <button
             type="button"
             onClick={() => setView(isOwner ? 'owner' : isStaff ? 'staff' : 'storefront')}
-            className="text-lg sm:text-xl font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 text-lg sm:text-xl font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 cursor-pointer min-w-0"
           >
-            {settings.restaurantName}
+            {settings.logoUrl && (
+              <img
+                src={settings.logoUrl}
+                alt={settings.restaurantName}
+                className="w-8 h-8 rounded-xl object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
+              />
+            )}
+            <span className="truncate">{settings.restaurantName}</span>
           </button>
 
           <nav
@@ -338,12 +366,16 @@ function RestaurantWorkspace() {
             className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-600"
           >
             {navItems.map((item) => {
-              const active = activeView === item.id;
+              const active = activeView === item.id && !cartOpen;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setView(item.id)}
+                  onClick={() => {
+                    setCartOpen(false);
+                    if (item.id === 'menu') setMenuCategoryTarget(null);
+                    setView(item.id);
+                  }}
                   className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
                     active
                       ? 'text-[#FF5A1F] border-[#FF5A1F] font-semibold'
@@ -354,13 +386,21 @@ function RestaurantWorkspace() {
                 </button>
               );
             })}
-            {!user && (
+            {!isStaff && (
               <button
                 type="button"
-                onClick={() => signInWithGoogle()}
-                className="py-1 whitespace-nowrap shrink-0 text-zinc-500 hover:text-zinc-900 cursor-pointer"
+                onClick={() => {
+                  if (activeView === 'orders') setView('storefront');
+                  setCartOpen(true);
+                }}
+                className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 inline-flex items-center gap-1.5 ${
+                  cartOpen
+                    ? 'text-[#FF5A1F] border-[#FF5A1F] font-semibold'
+                    : 'border-transparent hover:text-zinc-950 hover:border-zinc-300'
+                }`}
               >
-                Staff Login
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Cart ({cartCount})</span>
               </button>
             )}
           </nav>
@@ -386,14 +426,11 @@ function RestaurantWorkspace() {
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setView('storefront');
-                  setCartOpen(true);
-                }}
-                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => setShowProfileModal(true)}
+                className="min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-zinc-900 bg-[#F5F5F7] hover:bg-zinc-200/80 rounded-full transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Cart ({cartCount})</span>
+                <User className="w-4 h-4 text-[#FF5A1F] shrink-0" />
+                <span className="truncate max-w-[140px]">{headerProfileLabel}</span>
               </button>
             )}
           </div>
@@ -413,8 +450,16 @@ function RestaurantWorkspace() {
           </div>
         )}
 
-        {!isStaff && activeView === 'storefront' && (
+        {!isStaff && (activeView === 'storefront' || activeView === 'menu') && (
           <StorefrontView
+            activeMode={activeView === 'menu' ? 'menu' : 'home'}
+            menuCategoryTarget={menuCategoryTarget}
+            onClearCategoryTarget={() => setMenuCategoryTarget(null)}
+            onSwitchToMenu={(categoryName) => {
+              setMenuCategoryTarget(categoryName || null);
+              setView('menu');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             settings={settings}
             categories={categories}
             menuItems={menuItems}
@@ -428,9 +473,7 @@ function RestaurantWorkspace() {
             cartOpen={cartOpen}
             setCartOpen={setCartOpen}
             guestName={guestName}
-            setGuestName={setGuestName}
             guestPhone={guestPhone}
-            setGuestPhone={setGuestPhone}
             isOwner={isOwner}
             onPublishStarter={async () => {
               await publishStarterRestaurantCatalog();
@@ -455,7 +498,7 @@ function RestaurantWorkspace() {
             settings={settings}
             onOpenPayment={(order) => setPaymentOrder(order)}
             onOpenReceipt={(order) => setReceiptOrder(order)}
-            onBackToMenu={() => setView('storefront')}
+            onBackToMenu={() => setView('menu')}
           />
         )}
 
@@ -551,6 +594,7 @@ function RestaurantWorkspace() {
             onClick={() => {
               setCartOpen(false);
               setView('storefront');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
               activeView === 'storefront' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
@@ -564,22 +608,22 @@ function RestaurantWorkspace() {
             type="button"
             onClick={() => {
               setCartOpen(false);
-              setView('orders');
+              setMenuCategoryTarget(null);
+              setView('menu');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
-              activeView === 'orders' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
+              activeView === 'menu' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
             }`}
           >
-            <ClipboardList className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">
-              Orders{customerOrders.length > 0 ? ` (${customerOrders.length})` : ''}
-            </span>
+            <UtensilsCrossed className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Menu</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
-              setView('storefront');
+              if (activeView === 'orders') setView('storefront');
               setCartOpen(true);
             }}
             className={`relative flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
@@ -599,11 +643,23 @@ function RestaurantWorkspace() {
 
           <button
             type="button"
-            onClick={() => signInWithGoogle()}
-            className="flex flex-col items-center justify-center gap-0.5 h-full text-zinc-500 cursor-pointer"
+            onClick={() => {
+              setCartOpen(false);
+              setView('orders');
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+              activeView === 'orders' && !cartOpen ? 'text-[#FF5A1F]' : 'text-zinc-500'
+            }`}
           >
-            <User className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">Staff</span>
+            <div className="relative">
+              <ClipboardList className="w-5 h-5" />
+              {customerOrders.length > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-zinc-900 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {customerOrders.length}
+                </span>
+              )}
+            </div>
+            <span className="text-[10px] font-semibold">Orders</span>
           </button>
         </nav>
       ) : null}
@@ -633,11 +689,124 @@ function RestaurantWorkspace() {
                 </button>
               </>
             ) : (
-              <span>{settings.openingHours}</span>
+              <>
+                <span>{settings.openingHours}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRedirectToStaffAfterLogin(true);
+                    signInWithGoogle();
+                  }}
+                  className="text-[11px] text-zinc-400 hover:text-zinc-700 underline underline-offset-2 cursor-pointer"
+                >
+                  Team Sign In
+                </button>
+              </>
             )}
           </div>
         </div>
       </footer>
+
+      {showProfileModal && (
+        <div
+          className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profile Details"
+        >
+          <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                className="w-10 h-10 rounded-full border border-zinc-200 flex items-center justify-center text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+                aria-label="Back"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <span className="text-base font-bold text-zinc-950">Profile</span>
+              <span className="w-10" />
+            </div>
+
+            <div className="text-center space-y-1">
+              <div className="w-16 h-16 rounded-full bg-[#F5F5F7] mx-auto flex items-center justify-center">
+                <User className="w-7 h-7 text-[#FF5A1F]" />
+              </div>
+              {user ? (
+                <div className="pt-1 space-y-0.5">
+                  <p className="text-sm font-bold text-zinc-950">{loggedInDisplayName}</p>
+                  {user.email && <p className="text-xs text-zinc-500">{user.email}</p>}
+                  <p className="text-[11px] text-[#FF5A1F] font-medium pt-0.5">
+                    Orders use your signed-in account name automatically
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-zinc-500 pt-1">
+                  Optional details for your order — no login required.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-4">
+              {!user && (
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-800 mb-1.5">Name</label>
+                  <input
+                    type="text"
+                    value={guestName}
+                    onChange={(e) => {
+                      setGuestName(e.target.value);
+                      saveStoredGuestProfile(e.target.value, guestPhone);
+                    }}
+                    placeholder="Enter your name"
+                    maxLength={100}
+                    className="w-full h-12 px-4 text-sm bg-[#F5F5F7] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#FF5A1F]"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-800 mb-1.5">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  value={guestPhone}
+                  onChange={(e) => {
+                    setGuestPhone(e.target.value);
+                    saveStoredGuestProfile(guestName, e.target.value);
+                  }}
+                  placeholder="Enter phone number"
+                  maxLength={40}
+                  className="w-full h-12 px-4 text-sm font-mono bg-[#F5F5F7] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#FF5A1F]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                className="w-full h-12 rounded-full bg-[#FF5A1F] hover:bg-[#E84D14] text-white text-sm font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+              {user && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    setShowProfileModal(false);
+                  }}
+                  className="w-full h-11 rounded-full bg-[#F5F5F7] hover:bg-zinc-200 text-zinc-800 text-xs font-semibold cursor-pointer"
+                >
+                  Sign Out
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {activePaymentOrder && (
         <PaymentModal

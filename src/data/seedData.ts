@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS: RestaurantSettings = {
   serviceChargePercent: 0,
   openingHours: 'Daily · 11:30 AM – 11:00 PM',
   receiptFooter: 'All menu prices are inclusive of taxes. Thank you for dining with us.',
+  logoUrl: '',
+  deliveryEnabled: true,
 };
 
 export const STARTER_CATEGORIES: Omit<MenuCategoryDoc, 'createdAt' | 'updatedAt'>[] =
@@ -52,9 +54,14 @@ export const STARTER_MENU_ITEMS: Omit<MenuItem, 'createdAt' | 'updatedAt'>[] = [
     available: true,
     isVeg: true,
     isChefSpecial: true,
+    isBestSeller: true,
     prepTimeMinutes: 18,
     imageKey: 'truffle_pasta',
     tags: ['Handmade', 'Chef Special'],
+    sizes: [
+      { id: 'sz_reg', name: 'Regular Bowl', price: 680 },
+      { id: 'sz_share', name: 'Sharing Portion', price: 960 },
+    ],
     customizations: [
       { id: 'c_truffle_extra', name: 'Extra Shaved Truffle', priceDelta: 180, group: 'Add-ons' },
       { id: 'c_gf_pasta', name: 'Gluten-Free Pasta', priceDelta: 70, group: 'Base' },
@@ -72,9 +79,14 @@ export const STARTER_MENU_ITEMS: Omit<MenuItem, 'createdAt' | 'updatedAt'>[] = [
     available: true,
     isVeg: true,
     isChefSpecial: true,
+    isBestSeller: true,
     prepTimeMinutes: 15,
     imageKey: 'spiced_tikka',
     tags: ['Gluten-Free', 'Charcoal'],
+    sizes: [
+      { id: 'sz_half', name: 'Half (6 pcs)', price: 490 },
+      { id: 'sz_full', name: 'Full Platter (12 pcs)', price: 860 },
+    ],
     customizations: [
       { id: 'c_spice_mild', name: 'Mild Spice', priceDelta: 0, group: 'Spice' },
       { id: 'c_spice_hot', name: 'Fiery Chili Glaze', priceDelta: 20, group: 'Spice' },
@@ -92,9 +104,15 @@ export const STARTER_MENU_ITEMS: Omit<MenuItem, 'createdAt' | 'updatedAt'>[] = [
     available: true,
     isVeg: true,
     isChefSpecial: false,
+    isBestSeller: true,
     prepTimeMinutes: 14,
     imageKey: 'woodfired_pizza',
     tags: ['Sourdough', 'Wood-Fired'],
+    sizes: [
+      { id: 'sz_8', name: '8" Small', price: 540 },
+      { id: 'sz_10', name: '10" Regular', price: 640 },
+      { id: 'sz_12', name: '12" Large', price: 820 },
+    ],
     customizations: [
       { id: 'c_extra_burrata', name: 'Double Burrata Ball', priceDelta: 140, group: 'Add-ons' },
       { id: 'c_chili_honey', name: 'Hot Chili Honey Drizzle', priceDelta: 45, group: 'Add-ons' },

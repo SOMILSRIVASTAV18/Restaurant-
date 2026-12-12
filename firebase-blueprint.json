@@ -18,6 +18,8 @@
         "serviceChargePercent": { "type": "number" },
         "openingHours": { "type": "string", "maxLength": 120 },
         "receiptFooter": { "type": "string", "maxLength": 240 },
+        "logoUrl": { "type": "string", "maxLength": 250000 },
+        "deliveryEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -55,9 +57,11 @@
         "available": { "type": "boolean" },
         "isVeg": { "type": "boolean" },
         "isChefSpecial": { "type": "boolean" },
+        "isBestSeller": { "type": "boolean" },
         "prepTimeMinutes": { "type": "number" },
         "imageKey": { "type": "string", "maxLength": 250000 },
         "tags": { "type": "array" },
+        "sizes": { "type": "array" },
         "customizations": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -91,6 +95,7 @@
         "discountValue": { "type": "number" },
         "minOrderAmount": { "type": "number" },
         "active": { "type": "boolean" },
+        "imageKey": { "type": "string", "maxLength": 250000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

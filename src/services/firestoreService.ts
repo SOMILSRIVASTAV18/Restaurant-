@@ -2,6 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -27,6 +29,7 @@ import {
   MenuCategoryDoc,
   MenuCustomization,
   MenuItem,
+  MenuSizeOption,
   Offer,
   Order,
   OrderStatus,
@@ -163,6 +166,7 @@ export function subscribeMenuItems(onData: (items: MenuItem[]) => void): Unsubsc
         return {
           id: d.id,
           ...data,
+          sizes: Array.isArray(data.sizes) ? data.sizes : [],
           customizations: Array.isArray(data.customizations) ? data.customizations : [],
         };
       });
@@ -317,6 +321,8 @@ export async function saveSettings(input: RestaurantSettings): Promise<void> {
       serviceChargePercent: Math.min(30, Math.max(0, Number(input.serviceChargePercent) || 0)),
       openingHours: clampStr(input.openingHours, 120),
       receiptFooter: clampStr(input.receiptFooter, 240),
+      logoUrl: clampStr(input.logoUrl || '', 250000),
+      deliveryEnabled: input.deliveryEnabled !== false,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -330,13 +336,24 @@ export async function saveCategory(name: string, sortOrder = 10): Promise<void> 
   const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   const id = `cat_${slug || Date.now()}`;
   const path = `categories/${id}`;
+  const ref = doc(db, 'categories', id);
   try {
-    await setDoc(doc(db, 'categories', id), {
-      name: cleanName,
-      sortOrder: Math.max(0, Math.min(1000, Number(sortOrder) || 10)),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        name: cleanName,
+        sortOrder: Math.max(0, Math.min(1000, Number(sortOrder) || 10)),
+        createdAt: snap.data()?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        name: cleanName,
+        sortOrder: Math.max(0, Math.min(1000, Number(sortOrder) || 10)),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -373,35 +390,54 @@ export async function saveMenuItem(
       group: clampStr(c.group || 'Add-on', 32),
     }));
 
+  const cleanSizes: MenuSizeOption[] = (item.sizes || [])
+    .filter((s) => s.name.trim().length > 0)
+    .slice(0, FIELD_LIMITS.maxSizes)
+    .map((s, idx) => ({
+      id: clampStr(s.id || `sz_${idx + 1}`, 40),
+      name: clampStr(s.name, 50),
+      price: Math.max(0, Math.min(100000, Number(s.price) || 0)),
+    }));
+
   const cleanName = clampStr(item.name, FIELD_LIMITS.itemNameMax);
   if (!cleanName) {
     throw new Error('Dish name is required.');
   }
 
+  const basePrice =
+    cleanSizes.length > 0
+      ? cleanSizes[0].price
+      : Math.max(0, Math.min(100000, Number(item.price) || 0));
+
   const payload = {
     name: cleanName,
     description: clampStr(item.description, FIELD_LIMITS.itemDescMax),
     category: clampStr(item.category, FIELD_LIMITS.categoryNameMax) || 'Mains',
-    price: Math.max(0, Math.min(100000, Number(item.price) || 0)),
+    price: basePrice,
     discountPercent: Math.max(0, Math.min(90, Number(item.discountPercent) || 0)),
     available: Boolean(item.available),
     isVeg: Boolean(item.isVeg),
     isChefSpecial: Boolean(item.isChefSpecial),
+    isBestSeller: Boolean(item.isBestSeller),
     prepTimeMinutes: Math.max(1, Math.min(240, Number(item.prepTimeMinutes) || 15)),
     imageKey: clampStr(item.imageKey, 250000),
     tags: cleanTags,
+    sizes: cleanSizes,
     customizations: cleanCustomizations,
   };
 
   try {
-    if (existingId && existingCreatedAt) {
-      await updateDoc(doc(db, 'menuItems', id), {
+    const ref = doc(db, 'menuItems', id);
+    if (existingId) {
+      const createdAtToUse =
+        existingCreatedAt || (await getDoc(ref)).data()?.createdAt || serverTimestamp();
+      await updateDoc(ref, {
         ...payload,
-        createdAt: existingCreatedAt,
+        createdAt: createdAtToUse,
         updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(doc(db, 'menuItems', id), {
+      await setDoc(ref, {
         ...payload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -414,11 +450,109 @@ export async function saveMenuItem(
 
 export async function toggleMenuItemAvailability(item: MenuItem): Promise<void> {
   const path = `menuItems/${item.id}`;
+  const ref = doc(db, 'menuItems', item.id);
+  const nextAvailable = !item.available;
   try {
-    await updateDoc(doc(db, 'menuItems', item.id), {
-      available: !item.available,
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await saveMenuItem(
+        {
+          name: item.name,
+          description: item.description,
+          category: item.category,
+          price: item.price,
+          discountPercent: item.discountPercent,
+          available: nextAvailable,
+          isVeg: item.isVeg,
+          isChefSpecial: item.isChefSpecial,
+          isBestSeller: Boolean(item.isBestSeller),
+          prepTimeMinutes: item.prepTimeMinutes,
+          imageKey: item.imageKey || '',
+          tags: item.tags || [],
+          sizes: item.sizes || [],
+          customizations: item.customizations || [],
+        },
+        item.id
+      );
+      return;
+    }
+
+    const existingData = snap.data() as Partial<MenuItem>;
+    const cleanTags = (existingData.tags ?? item.tags ?? [])
+      .map((t) => clampStr(String(t), 40))
+      .filter(Boolean)
+      .slice(0, 6);
+    const cleanCustomizations: MenuCustomization[] = (
+      Array.isArray(existingData.customizations)
+        ? existingData.customizations
+        : item.customizations || []
+    )
+      .filter((c) => typeof c?.name === 'string' && c.name.trim().length > 0)
+      .slice(0, FIELD_LIMITS.maxCustomizations)
+      .map((c, idx) => ({
+        id: clampStr(c.id || `opt_${idx + 1}`, 40),
+        name: clampStr(c.name, 60),
+        priceDelta: Math.max(0, Math.min(50000, Number(c.priceDelta) || 0)),
+        group: clampStr(c.group || 'Add-on', 32),
+      }));
+    const cleanSizes: MenuSizeOption[] = (
+      Array.isArray(existingData.sizes) ? existingData.sizes : item.sizes || []
+    )
+      .filter((s) => typeof s?.name === 'string' && s.name.trim().length > 0)
+      .slice(0, FIELD_LIMITS.maxSizes)
+      .map((s, idx) => ({
+        id: clampStr(s.id || `sz_${idx + 1}`, 40),
+        name: clampStr(s.name, 50),
+        price: Math.max(0, Math.min(100000, Number(s.price) || 0)),
+      }));
+
+    await updateDoc(ref, {
+      name: clampStr(existingData.name || item.name, FIELD_LIMITS.itemNameMax) || 'Dish',
+      description: clampStr(existingData.description ?? item.description ?? '', FIELD_LIMITS.itemDescMax),
+      category: clampStr(existingData.category || item.category, FIELD_LIMITS.categoryNameMax) || 'Mains',
+      price: Math.max(0, Math.min(100000, Number(existingData.price ?? item.price) || 0)),
+      discountPercent: Math.max(0, Math.min(90, Number(existingData.discountPercent ?? item.discountPercent) || 0)),
+      available: nextAvailable,
+      isVeg: Boolean(existingData.isVeg ?? item.isVeg),
+      isChefSpecial: Boolean(existingData.isChefSpecial ?? item.isChefSpecial),
+      isBestSeller: Boolean(existingData.isBestSeller ?? item.isBestSeller),
+      prepTimeMinutes: Math.max(1, Math.min(240, Number(existingData.prepTimeMinutes ?? item.prepTimeMinutes) || 15)),
+      imageKey: clampStr(existingData.imageKey ?? item.imageKey ?? '', 250000),
+      tags: cleanTags,
+      sizes: cleanSizes,
+      customizations: cleanCustomizations,
+      createdAt: existingData.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleMenuItemBestSeller(item: MenuItem): Promise<void> {
+  const path = `menuItems/${item.id}`;
+  const nextBestSeller = !item.isBestSeller;
+  try {
+    await saveMenuItem(
+      {
+        name: item.name,
+        description: item.description,
+        category: item.category,
+        price: item.price,
+        discountPercent: item.discountPercent,
+        available: item.available,
+        isVeg: item.isVeg,
+        isChefSpecial: item.isChefSpecial,
+        isBestSeller: nextBestSeller,
+        prepTimeMinutes: item.prepTimeMinutes,
+        imageKey: item.imageKey || '',
+        tags: item.tags || [],
+        sizes: item.sizes || [],
+        customizations: item.customizations || [],
+      },
+      item.id,
+      item.createdAt
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -448,28 +582,30 @@ export async function saveOffer(
     throw new Error('Offer code must contain at least 2 uppercase letters or numbers.');
   }
 
+  const basePayload = {
+    code: cleanCode,
+    title: clampStr(offer.title, 100),
+    description: clampStr(offer.description, 240),
+    discountType: offer.discountType,
+    discountValue: Math.max(1, Math.min(50000, Number(offer.discountValue) || 1)),
+    minOrderAmount: Math.max(0, Math.min(100000, Number(offer.minOrderAmount) || 0)),
+    active: Boolean(offer.active),
+    imageKey: clampStr(offer.imageKey || '', 250000),
+  };
+
   try {
-    if (existingId && existingCreatedAt) {
-      await updateDoc(doc(db, 'offers', id), {
-        code: cleanCode,
-        title: clampStr(offer.title, 100),
-        description: clampStr(offer.description, 240),
-        discountType: offer.discountType,
-        discountValue: Math.max(1, Math.min(50000, Number(offer.discountValue) || 1)),
-        minOrderAmount: Math.max(0, Math.min(100000, Number(offer.minOrderAmount) || 0)),
-        active: Boolean(offer.active),
-        createdAt: existingCreatedAt,
+    const ref = doc(db, 'offers', id);
+    if (existingId) {
+      const createdAtToUse =
+        existingCreatedAt || (await getDoc(ref)).data()?.createdAt || serverTimestamp();
+      await updateDoc(ref, {
+        ...basePayload,
+        createdAt: createdAtToUse,
         updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(doc(db, 'offers', id), {
-        code: cleanCode,
-        title: clampStr(offer.title, 100),
-        description: clampStr(offer.description, 240),
-        discountType: offer.discountType,
-        discountValue: Math.max(1, Math.min(50000, Number(offer.discountValue) || 1)),
-        minOrderAmount: Math.max(0, Math.min(100000, Number(offer.minOrderAmount) || 0)),
-        active: Boolean(offer.active),
+      await setDoc(ref, {
+        ...basePayload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -708,49 +844,80 @@ export async function deleteStaffMember(id: string): Promise<void> {
 export async function publishStarterRestaurantCatalog(): Promise<void> {
   const path = 'batch/seed';
   try {
-    const batch = writeBatch(db);
+    const [settingsSnap, catsSnap, itemsSnap, offersSnap, tablesSnap] = await Promise.all([
+      getDoc(doc(db, 'settings', 'restaurant')),
+      getDocs(collection(db, 'categories')),
+      getDocs(collection(db, 'menuItems')),
+      getDocs(collection(db, 'offers')),
+      getDocs(collection(db, 'tables')),
+    ]);
 
-    batch.set(doc(db, 'settings', 'restaurant'), {
-      ...DEFAULT_SETTINGS,
-      updatedAt: serverTimestamp(),
-    });
+    const existingCatIds = new Set(catsSnap.docs.map((d) => d.id));
+    const existingItemIds = new Set(itemsSnap.docs.map((d) => d.id));
+    const existingOfferIds = new Set(offersSnap.docs.map((d) => d.id));
+    const existingTableIds = new Set(tablesSnap.docs.map((d) => d.id));
+
+    const batch = writeBatch(db);
+    let writeCount = 0;
+
+    if (!settingsSnap.exists()) {
+      batch.set(doc(db, 'settings', 'restaurant'), {
+        ...DEFAULT_SETTINGS,
+        updatedAt: serverTimestamp(),
+      });
+      writeCount += 1;
+    }
 
     for (const cat of STARTER_CATEGORIES) {
       const { id, ...rest } = cat;
-      batch.set(doc(db, 'categories', id), {
-        ...rest,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (!existingCatIds.has(id)) {
+        batch.set(doc(db, 'categories', id), {
+          ...rest,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        writeCount += 1;
+      }
     }
 
     for (const item of STARTER_MENU_ITEMS) {
       const { id, ...rest } = item;
-      batch.set(doc(db, 'menuItems', id), {
-        ...rest,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (!existingItemIds.has(id)) {
+        batch.set(doc(db, 'menuItems', id), {
+          ...rest,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        writeCount += 1;
+      }
     }
 
     for (const offer of STARTER_OFFERS) {
       const { id, ...rest } = offer;
-      batch.set(doc(db, 'offers', id), {
-        ...rest,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (!existingOfferIds.has(id)) {
+        batch.set(doc(db, 'offers', id), {
+          ...rest,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        writeCount += 1;
+      }
     }
 
     for (const table of STARTER_TABLES) {
       const { id, ...rest } = table;
-      batch.set(doc(db, 'tables', id), {
-        ...rest,
-        updatedAt: serverTimestamp(),
-      });
+      if (!existingTableIds.has(id)) {
+        batch.set(doc(db, 'tables', id), {
+          ...rest,
+          updatedAt: serverTimestamp(),
+        });
+        writeCount += 1;
+      }
     }
 
-    await batch.commit();
+    if (writeCount > 0) {
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

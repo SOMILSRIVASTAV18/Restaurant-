@@ -148,8 +148,17 @@ export function ReceiptModal({ order, settings, onClose }: ReceiptModalProps) {
         </div>
 
         <div id="printable-receipt" className="p-5 overflow-y-auto space-y-4 bg-white text-zinc-900">
-          {/* Barcode Header */}
+          {/* Barcode & Logo Header */}
           <div className="text-center space-y-1 pb-2">
+            {settings.logoUrl && (
+              <div className="w-12 h-12 mx-auto mb-2 rounded-xl overflow-hidden bg-white border border-zinc-200 p-1 flex items-center justify-center">
+                <img
+                  src={settings.logoUrl}
+                  alt={settings.restaurantName}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            )}
             <BarcodeStrip seed={order.orderNumber} />
             <p className="text-sm font-bold text-zinc-950 pt-1">{settings.restaurantName}</p>
             <p className="text-[11px] text-zinc-500">

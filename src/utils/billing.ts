@@ -1,11 +1,20 @@
-import { CartItem, MenuCustomization, MenuItem, Offer, RestaurantSettings } from '../types';
+import {
+  CartItem,
+  MenuCustomization,
+  MenuItem,
+  MenuSizeOption,
+  Offer,
+  RestaurantSettings,
+} from '../types';
 
 export function getEffectivePrice(
   item: Pick<MenuItem, 'price' | 'discountPercent'>,
-  selectedCustomizations: MenuCustomization[] = []
+  selectedCustomizations: MenuCustomization[] = [],
+  selectedSize?: MenuSizeOption | null
 ): number {
   const discount = Math.max(0, Math.min(90, item.discountPercent || 0));
-  const baseDiscounted = item.price * (1 - discount / 100);
+  const baseRaw = selectedSize ? Number(selectedSize.price) || item.price : item.price;
+  const baseDiscounted = baseRaw * (1 - discount / 100);
   const extras = selectedCustomizations.reduce((s, c) => s + (Number(c.priceDelta) || 0), 0);
   return Math.round((baseDiscounted + extras) * 100) / 100;
 }
@@ -25,7 +34,9 @@ export function calculateBill(
 ) {
   const subtotal = cart.reduce(
     (sum, entry) =>
-      sum + getEffectivePrice(entry.menuItem, entry.selectedCustomizations) * entry.quantity,
+      sum +
+      getEffectivePrice(entry.menuItem, entry.selectedCustomizations, entry.selectedSize) *
+        entry.quantity,
     0
   );
 

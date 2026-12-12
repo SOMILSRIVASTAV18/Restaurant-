@@ -7,7 +7,6 @@ import {
   KeyRound,
   QrCode,
   Store,
-  User,
 } from 'lucide-react';
 import { DiningTable, RestaurantSettings } from '../types';
 import { resolveTableByInput } from '../utils/tableCode';
@@ -42,6 +41,7 @@ export function TableEntryGate({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const deliveryEnabled = settings.deliveryEnabled !== false;
 
   useEffect(() => {
     if (initialError) {
@@ -180,7 +180,11 @@ export function TableEntryGate({
     setError('');
     const matched = resolveTableByInput(tableCode, tables);
     if (!matched) {
-      setError('Table code not found. Check the code on your table or select Pickup / Takeaway.');
+      setError(
+        deliveryEnabled
+          ? 'Table code not found. Check the code on your table or select Pickup / Takeaway.'
+          : 'Table code not found. Check the code printed on your table.'
+      );
       return;
     }
     onSelectTable(matched);
@@ -188,45 +192,47 @@ export function TableEntryGate({
 
   return (
     <div className="min-h-screen bg-white text-zinc-900 flex flex-col">
-      {/* Compact Top Bar */}
+      {/* Compact Top Bar (No customer-facing Staff button) */}
       <header className="px-4 sm:px-6 h-14 sm:h-16 border-b border-zinc-100 flex items-center justify-between max-w-4xl w-full mx-auto">
-        <span className="text-lg font-bold tracking-tight text-zinc-950 truncate">
-          {settings.restaurantName}
-        </span>
-
-        {isStaffSignedIn && onOpenStaffView ? (
-          <button
-            type="button"
-            onClick={onOpenStaffView}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-zinc-200/70 text-xs font-semibold text-zinc-900 cursor-pointer shrink-0"
-          >
-            <User className="w-3.5 h-3.5 text-[#FF5A1F]" />
-            Staff Portal
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onStaffLogin}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-zinc-200/70 text-xs font-semibold text-zinc-700 cursor-pointer shrink-0"
-          >
-            <User className="w-3.5 h-3.5" />
-            Staff Login
-          </button>
-        )}
+        <div className="flex items-center gap-2.5 min-w-0">
+          {settings.logoUrl && (
+            <img
+              src={settings.logoUrl}
+              alt={settings.restaurantName}
+              className="w-8 h-8 rounded-xl object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
+            />
+          )}
+          <span className="text-lg font-bold tracking-tight text-zinc-950 truncate">
+            {settings.restaurantName}
+          </span>
+        </div>
+        <span className="text-[11px] font-medium text-zinc-400 shrink-0">Order &amp; Dine</span>
       </header>
 
       {/* Main Centered Gate */}
       <main className="flex-1 flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-md space-y-6">
           <div className="text-center space-y-2">
-            <div className="w-16 h-16 rounded-full bg-orange-50 border border-orange-100 mx-auto flex items-center justify-center">
-              <QrCode className="w-8 h-8 text-[#FF5A1F]" />
-            </div>
+            {settings.logoUrl ? (
+              <div className="w-16 h-16 rounded-2xl bg-white border border-zinc-200 mx-auto flex items-center justify-center p-1.5 overflow-hidden shadow-2xs">
+                <img
+                  src={settings.logoUrl}
+                  alt={settings.restaurantName}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            ) : (
+              <div className="w-16 h-16 rounded-full bg-orange-50 border border-orange-100 mx-auto flex items-center justify-center">
+                <QrCode className="w-8 h-8 text-[#FF5A1F]" />
+              </div>
+            )}
             <h1 className="text-2xl font-bold tracking-tight text-zinc-950">
               Start Your Order
             </h1>
             <p className="text-xs text-zinc-500 max-w-xs mx-auto leading-relaxed">
-              Scan your dining table QR or enter your table code to open the menu for your table, or order for pickup.
+              {deliveryEnabled
+                ? 'Scan your dining table QR or enter your table code to open the menu for your table, or order for pickup.'
+                : 'Scan your dining table QR or enter your table code to open the menu for your table.'}
             </p>
           </div>
 
@@ -283,35 +289,46 @@ export function TableEntryGate({
             </form>
           </div>
 
-          {/* Alternative: Pickup / Takeaway */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-3 text-[11px] font-medium text-zinc-400">
-              <span className="h-px flex-1 bg-zinc-200" />
-              <span>not seated at a table?</span>
-              <span className="h-px flex-1 bg-zinc-200" />
-            </div>
+          {/* Alternative: Pickup / Takeaway (Only shown when Delivery/Takeaway is enabled by admin) */}
+          {deliveryEnabled && (
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-3 text-[11px] font-medium text-zinc-400">
+                <span className="h-px flex-1 bg-zinc-200" />
+                <span>not seated at a table?</span>
+                <span className="h-px flex-1 bg-zinc-200" />
+              </div>
 
+              <button
+                type="button"
+                onClick={onSelectTakeaway}
+                className="w-full min-h-[54px] px-5 py-3 rounded-3xl bg-[#F5F5F7] hover:bg-zinc-200/80 text-zinc-950 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 text-left">
+                  <span className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0">
+                    <Store className="w-5 h-5 text-[#FF5A1F]" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold text-zinc-950">Pickup / Takeaway</p>
+                    <p className="text-[11px] text-zinc-500">Order ahead and collect at the counter</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-[#FF5A1F] shrink-0">Select</span>
+              </button>
+            </div>
+          )}
+
+          <div className="text-center space-y-1.5">
+            <p className="text-[11px] text-zinc-400">
+              {settings.address} · {settings.openingHours}
+            </p>
             <button
               type="button"
-              onClick={onSelectTakeaway}
-              className="w-full min-h-[54px] px-5 py-3 rounded-3xl bg-[#F5F5F7] hover:bg-zinc-200/80 text-zinc-950 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              onClick={isStaffSignedIn && onOpenStaffView ? onOpenStaffView : onStaffLogin}
+              className="text-[11px] text-zinc-400 hover:text-zinc-700 underline underline-offset-2 cursor-pointer"
             >
-              <div className="flex items-center gap-3 text-left">
-                <span className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0">
-                  <Store className="w-5 h-5 text-[#FF5A1F]" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-zinc-950">Pickup / Takeaway</p>
-                  <p className="text-[11px] text-zinc-500">Order ahead and collect at the counter</p>
-                </div>
-              </div>
-              <span className="text-xs font-semibold text-[#FF5A1F] shrink-0">Select</span>
+              {isStaffSignedIn ? 'Open Team Portal' : 'Team Sign In'}
             </button>
           </div>
-
-          <p className="text-center text-[11px] text-zinc-400">
-            {settings.address} · {settings.openingHours}
-          </p>
         </div>
       </main>
 

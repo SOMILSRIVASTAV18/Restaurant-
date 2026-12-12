@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Upload, X } from 'lucide-react';
+import { Camera, ImageIcon, Trash2, Upload, X } from 'lucide-react';
 import { DishVisual } from './DishVisual';
 import { MenuCategory } from '../types';
 
@@ -8,6 +8,11 @@ interface DishImageUploaderProps {
   dishName: string;
   category: MenuCategory;
   onChange: (nextImageKey: string) => void;
+  label?: string;
+  hidePresets?: boolean;
+  allowClear?: boolean;
+  preservePng?: boolean;
+  previewShape?: 'landscape' | 'square';
 }
 
 const PRESETS = [
@@ -21,10 +26,11 @@ const PRESETS = [
 async function compressImageSource(
   source: HTMLImageElement | HTMLVideoElement,
   srcWidth: number,
-  srcHeight: number
+  srcHeight: number,
+  preservePng = false
 ): Promise<string> {
-  const maxWidth = 640;
-  const maxHeight = 480;
+  const maxWidth = preservePng ? 420 : 640;
+  const maxHeight = preservePng ? 420 : 480;
   const ratio = Math.min(1, maxWidth / Math.max(1, srcWidth), maxHeight / Math.max(1, srcHeight));
   const width = Math.max(1, Math.round(srcWidth * ratio));
   const height = Math.max(1, Math.round(srcHeight * ratio));
@@ -34,9 +40,21 @@ async function compressImageSource(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Unable to process image');
+
+  if (preservePng) {
+    ctx.drawImage(source, 0, 0, width, height);
+    const pngUrl = canvas.toDataURL('image/png');
+    if (pngUrl.length <= 210000) {
+      return pngUrl;
+    }
+  }
+
+  // Fill white behind transparent PNGs before exporting JPEG so transparency never turns black
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(source, 0, 0, width, height);
 
-  let dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+  let dataUrl = canvas.toDataURL('image/jpeg', 0.78);
   if (dataUrl.length > 180000) {
     dataUrl = canvas.toDataURL('image/jpeg', 0.55);
   }
@@ -51,6 +69,11 @@ export function DishImageUploader({
   dishName,
   category,
   onChange,
+  label = 'Dish Image (Upload, Camera Capture, or Preset)',
+  hidePresets = false,
+  allowClear = false,
+  preservePng = false,
+  previewShape = 'landscape',
 }: DishImageUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const captureInputRef = useRef<HTMLInputElement | null>(null);
@@ -86,7 +109,12 @@ export function DishImageUploader({
       const img = new Image();
       img.onload = async () => {
         try {
-          const compressed = await compressImageSource(img, img.naturalWidth, img.naturalHeight);
+          const compressed = await compressImageSource(
+            img,
+            img.naturalWidth,
+            img.naturalHeight,
+            preservePng
+          );
           onChange(compressed);
         } catch (err) {
           setUploadError(err instanceof Error ? err.message : 'Unable to compress image.');
@@ -130,7 +158,8 @@ export function DishImageUploader({
       const compressed = await compressImageSource(
         video,
         video.videoWidth || 640,
-        video.videoHeight || 480
+        video.videoHeight || 480,
+        preservePng
       );
       onChange(compressed);
       stopCamera();
@@ -139,17 +168,39 @@ export function DishImageUploader({
     }
   };
 
-  const isCustomPhoto = imageKey.startsWith('data:image/');
+  const isCustomPhoto = imageKey.startsWith('data:image/') || imageKey.startsWith('http');
+  const hasImage = Boolean(imageKey && imageKey.trim());
 
   return (
     <div className="space-y-3">
-      <label className="block text-xs font-medium text-zinc-700">
-        Dish Image (Upload, Camera Capture, or Preset)
-      </label>
+      <label className="block text-xs font-semibold text-zinc-700">{label}</label>
 
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-        <div className="w-32 aspect-[4/3] rounded-xl overflow-hidden border border-zinc-200 bg-zinc-100 shrink-0">
-          <DishVisual imageKey={imageKey} name={dishName || 'Dish preview'} category={category} />
+        <div
+          className={`${
+            previewShape === 'square' ? 'w-20 h-20 rounded-2xl' : 'w-32 aspect-[4/3] rounded-2xl'
+          } overflow-hidden border border-zinc-200 bg-[#F5F5F7] shrink-0 flex items-center justify-center`}
+        >
+          {hasImage ? (
+            previewShape === 'square' && isCustomPhoto ? (
+              <img
+                src={imageKey}
+                alt={dishName || 'Preview'}
+                className="w-full h-full object-contain p-1.5 bg-white"
+              />
+            ) : (
+              <DishVisual
+                imageKey={imageKey}
+                name={dishName || 'Image preview'}
+                category={category}
+              />
+            )
+          ) : (
+            <div className="flex flex-col items-center justify-center text-zinc-400 p-2 text-center">
+              <ImageIcon className="w-5 h-5" />
+              <span className="text-[10px] font-medium mt-1">No image</span>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 space-y-2.5 w-full">
@@ -157,7 +208,7 @@ export function DishImageUploader({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 rounded-xl cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-zinc-950 text-white hover:bg-zinc-800 rounded-full cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
               Upload Image
@@ -166,11 +217,22 @@ export function DishImageUploader({
             <button
               type="button"
               onClick={handleOpenCamera}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 rounded-xl cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#FF5A1F] text-white hover:bg-[#E84D14] rounded-full cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
               Capture Photo
             </button>
+
+            {allowClear && hasImage && (
+              <button
+                type="button"
+                onClick={() => onChange('')}
+                className="min-h-[40px] inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-zinc-700 bg-[#F5F5F7] hover:bg-zinc-200 rounded-full cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Remove
+              </button>
+            )}
 
             <input
               ref={fileInputRef}
@@ -189,22 +251,26 @@ export function DishImageUploader({
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <select
-              value={isCustomPhoto ? '' : imageKey}
-              onChange={(e) => {
-                if (e.target.value) onChange(e.target.value);
-              }}
-              className="min-h-[38px] px-3 text-xs border border-zinc-300 rounded-xl bg-white w-full sm:w-auto"
-            >
-              {isCustomPhoto && <option value="">Custom Uploaded / Captured Photo</option>}
-              {PRESETS.map((p) => (
-                <option key={p.key} value={p.key}>
-                  Preset: {p.label}
+          {!hidePresets && (
+            <div className="flex items-center gap-2">
+              <select
+                value={isCustomPhoto || !hasImage ? '' : imageKey}
+                onChange={(e) => {
+                  if (e.target.value) onChange(e.target.value);
+                }}
+                className="min-h-[38px] px-3 text-xs border border-zinc-300 rounded-xl bg-white w-full sm:w-auto"
+              >
+                <option value="">
+                  {isCustomPhoto ? 'Custom Uploaded / Captured Photo' : 'Select Preset Image (Optional)'}
                 </option>
-              ))}
-            </select>
-          </div>
+                {PRESETS.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    Preset: {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {uploadError && <p className="text-xs text-red-700">{uploadError}</p>}
         </div>
@@ -216,15 +282,15 @@ export function DishImageUploader({
           className="fixed inset-0 z-50 bg-zinc-950/75 backdrop-blur-xs flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Capture dish photo"
+          aria-label="Capture photo"
         >
-          <div className="bg-white border border-zinc-200 rounded-2xl max-w-md w-full overflow-hidden">
+          <div className="bg-white border border-zinc-200 rounded-3xl max-w-md w-full overflow-hidden">
             <div className="px-4 py-3 border-b border-zinc-200 flex items-center justify-between">
-              <span className="text-sm font-semibold text-zinc-950">Capture Dish Photo</span>
+              <span className="text-sm font-semibold text-zinc-950">Capture Photo</span>
               <button
                 type="button"
                 onClick={stopCamera}
-                className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-zinc-100 cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-zinc-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -249,7 +315,7 @@ export function DishImageUploader({
               <button
                 type="button"
                 onClick={handleSnapPhoto}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl cursor-pointer"
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
                 Take Snapshot

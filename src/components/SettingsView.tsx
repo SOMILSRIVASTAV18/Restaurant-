@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { FIELD_LIMITS, RestaurantSettings } from '../types';
 import { saveSettings } from '../services/firestoreService';
 import { buildUpiUri } from '../utils/billing';
+import { DishImageUploader } from './DishImageUploader';
 
 interface SettingsViewProps {
   settings: RestaurantSettings;
@@ -76,6 +77,18 @@ export function SettingsView({ settings }: SettingsViewProps) {
             <h2 className="text-sm font-bold text-zinc-950 border-b border-zinc-100 pb-2.5">
               Brand &amp; Details
             </h2>
+
+            <DishImageUploader
+              imageKey={form.logoUrl || ''}
+              dishName={form.restaurantName || 'Restaurant Logo'}
+              category="Logo"
+              label="Restaurant Logo (Upload or Camera Capture)"
+              hidePresets
+              allowClear
+              preservePng
+              previewShape="square"
+              onChange={(nextLogo) => setForm({ ...form, logoUrl: nextLogo })}
+            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
@@ -178,6 +191,28 @@ export function SettingsView({ settings }: SettingsViewProps) {
 
           <div className="space-y-4">
             <h2 className="text-sm font-bold text-zinc-950 border-b border-zinc-100 pb-2.5">
+              Order Channels &amp; Delivery
+            </h2>
+            <label className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-[#F5F5F7] hover:bg-zinc-200/60 transition-colors cursor-pointer">
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold text-zinc-950">
+                  Allow Delivery / Pickup &amp; Takeaway Orders
+                </p>
+                <p className="text-xs text-zinc-500">
+                  Turn off to restrict customers strictly to Dine-In table QR or table code ordering.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={form.deliveryEnabled !== false}
+                onChange={(e) => setForm({ ...form, deliveryEnabled: e.target.checked })}
+                className="mt-1 w-5 h-5 accent-[#FF5A1F] rounded cursor-pointer shrink-0"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-4">
+            <h2 className="text-sm font-bold text-zinc-950 border-b border-zinc-100 pb-2.5">
               UPI Payment &amp; Billing
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -276,6 +311,15 @@ export function SettingsView({ settings }: SettingsViewProps) {
           </div>
 
           <div className="border border-dashed border-zinc-300 rounded-2xl p-5 font-mono text-xs text-center space-y-2 bg-[#F5F5F7]">
+            {form.logoUrl && (
+              <div className="w-14 h-14 mx-auto rounded-2xl overflow-hidden bg-white border border-zinc-200 p-1 flex items-center justify-center">
+                <img
+                  src={form.logoUrl}
+                  alt={form.restaurantName || 'Restaurant logo'}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            )}
             <p className="text-base font-bold text-zinc-950">
               {form.restaurantName || 'Restaurant Name'}
             </p>
