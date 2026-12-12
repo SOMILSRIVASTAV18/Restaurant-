@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
   Check,
+  ChevronRight,
   Copy,
   Download,
   Edit3,
@@ -17,6 +18,7 @@ import {
   Star,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { DishImageUploader } from './DishImageUploader';
@@ -66,12 +68,14 @@ interface OwnerDashboardViewProps {
   tables: DiningTable[];
   orders: Order[];
   staff: StaffMember[];
+  activeTab?: OwnerTab;
+  onTabChange?: (tab: OwnerTab) => void;
   onOpenReceipt: (order: Order) => void;
   onPublishStarter: () => Promise<void>;
   isSamplePreview: boolean;
 }
 
-type OwnerTab =
+export type OwnerTab =
   | 'reports'
   | 'menu'
   | 'availability'
@@ -108,11 +112,20 @@ export function OwnerDashboardView({
   tables,
   orders,
   staff,
+  activeTab,
+  onTabChange,
   onOpenReceipt,
   onPublishStarter,
   isSamplePreview,
 }: OwnerDashboardViewProps) {
-  const [tab, setTab] = useState<OwnerTab>('reports');
+  const [internalTab, setInternalTab] = useState<OwnerTab>('reports');
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: OwnerTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
@@ -668,48 +681,116 @@ export function OwnerDashboardView({
     });
   }, [menuItems, availSearch, availCategory]);
 
+  const selectedOrder = useMemo(
+    () => (selectedOrderId ? orders.find((o) => o.id === selectedOrderId) || null : null),
+    [orders, selectedOrderId]
+  );
+
+  const handleOrderStatusChange = async (order: Order, nextStatus: OrderStatus) => {
+    setError('');
+    setUpdatingOrderId(order.id);
+    try {
+      await updateOrderByStaffOrOwner(order.id, { status: nextStatus });
+      if (order.orderType === 'dine-in' && order.tableId) {
+        const targetTable = tables.find((t) => t.id === order.tableId);
+        if (targetTable) {
+          if (nextStatus === 'preparing') {
+            await saveTable(
+              {
+                tableNumber: targetTable.tableNumber,
+                tableCode: targetTable.tableCode,
+                zone: targetTable.zone,
+                capacity: targetTable.capacity,
+                status: 'occupied',
+                currentOrderId: order.id,
+              },
+              targetTable.id
+            );
+          } else if (nextStatus === 'completed' || nextStatus === 'cancelled') {
+            await saveTable(
+              {
+                tableNumber: targetTable.tableNumber,
+                tableCode: targetTable.tableCode,
+                zone: targetTable.zone,
+                capacity: targetTable.capacity,
+                status: 'cleaning',
+                currentOrderId: '',
+              },
+              targetTable.id
+            );
+          }
+        }
+      }
+      showToast(`${order.orderNumber} marked ${nextStatus}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update order.');
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleConfirmOrderPayment = async (order: Order) => {
+    setError('');
+    setUpdatingOrderId(order.id);
+    try {
+      await updateOrderByStaffOrOwner(order.id, {
+        paymentStatus: 'paid',
+        paymentRef: order.paymentRef || `OWNER-${order.paymentMethod.toUpperCase()}`,
+      });
+      showToast(`${order.orderNumber} marked paid.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to confirm payment.');
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const isDedicatedSection = tab === 'orders' || tab === 'availability';
+
   return (
-    <div className="space-y-6 pb-20">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+    <div className="space-y-4 sm:space-y-6 pb-24 md:pb-14">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 sm:gap-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF5A1F]">
-            Owner Portal
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold text-zinc-950 tracking-tight mt-0.5">
-            Restaurant Operations
+          <h1 className="text-xl sm:text-3xl font-bold text-zinc-950 tracking-tight">
+            {tab === 'orders'
+              ? `Orders (${orders.length})`
+              : tab === 'availability'
+                ? 'Availability'
+                : 'Owner Portal'}
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 mt-1">
-            Categories, dish customizations, availability, table QR codes, offers, staff, and sales
+          <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
+            {tab === 'orders'
+              ? 'Tap an order to view items, update status, or verify payment'
+              : tab === 'availability'
+                ? 'Tap any item to switch Available or Sold Out'
+                : 'Sales, menu, tables, offers, and staff'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {[
-            { id: 'reports' as OwnerTab, label: 'Sales' },
-            { id: 'menu' as OwnerTab, label: `Menu & Categories (${menuItems.length})` },
-            {
-              id: 'availability' as OwnerTab,
-              label: `Availability (${menuItems.filter((m) => !m.available).length} off)`,
-            },
-            { id: 'tables' as OwnerTab, label: `Tables & QR (${tables.length})` },
-            { id: 'offers' as OwnerTab, label: `Offers (${offers.length})` },
-            { id: 'orders' as OwnerTab, label: `Orders (${orders.length})` },
-            { id: 'staff' as OwnerTab, label: `Staff (${staff.length})` },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                tab === item.id
-                  ? 'bg-[#FF5A1F] text-white'
-                  : 'bg-[#F5F5F7] text-zinc-700 hover:bg-zinc-200/70'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        {!isDedicatedSection && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar">
+            {[
+              { id: 'reports' as OwnerTab, label: 'Sales' },
+              { id: 'menu' as OwnerTab, label: `Menu (${menuItems.length})` },
+              { id: 'tables' as OwnerTab, label: `Tables (${tables.length})` },
+              { id: 'offers' as OwnerTab, label: `Offers (${offers.length})` },
+              { id: 'staff' as OwnerTab, label: `Staff (${staff.length})` },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  tab === item.id
+                    ? 'bg-[#FF5A1F] text-white'
+                    : 'bg-[#F5F5F7] text-zinc-700 hover:bg-zinc-200/70'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {isSamplePreview && (
@@ -740,8 +821,8 @@ export function OwnerDashboardView({
 
       {/* TAB 1: REAL-TIME SALES REPORTS */}
       {tab === 'reports' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="space-y-5 sm:space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {[
               {
                 label: 'Gross Sales Revenue',
@@ -756,7 +837,7 @@ export function OwnerDashboardView({
               {
                 label: 'Average Order Value',
                 value: formatMoney(analytics.avgOrder, cur),
-                sub: 'Tax-inclusive menu prices',
+                sub: 'Tax-inclusive prices',
               },
               {
                 label: 'Active Kitchen Queue',
@@ -764,12 +845,15 @@ export function OwnerDashboardView({
                 sub: `${tables.filter((t) => t.status === 'occupied').length} occupied tables`,
               },
             ].map((kpi) => (
-              <div key={kpi.label} className="bg-white border border-zinc-200/80 rounded-3xl p-5 shadow-2xs">
-                <p className="text-xs text-zinc-500 font-medium">{kpi.label}</p>
-                <p className="text-xl sm:text-2xl font-mono font-bold text-zinc-950 mt-1.5 tabular-nums">
+              <div
+                key={kpi.label}
+                className="bg-white border border-zinc-200/80 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 shadow-2xs"
+              >
+                <p className="text-[11px] sm:text-xs text-zinc-500 font-medium">{kpi.label}</p>
+                <p className="text-lg sm:text-2xl font-mono font-bold text-zinc-950 mt-1 sm:mt-1.5 tabular-nums truncate">
                   {kpi.value}
                 </p>
-                <p className="text-xs text-zinc-500 mt-1">{kpi.sub}</p>
+                <p className="text-[11px] sm:text-xs text-zinc-500 mt-1 truncate">{kpi.sub}</p>
               </div>
             ))}
           </div>
@@ -861,36 +945,36 @@ export function OwnerDashboardView({
       {tab === 'menu' && (
         <div className="space-y-6">
           {/* Category Manager Bar */}
-          <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
+          <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-zinc-950">Menu Categories &amp; Icons</h2>
                 <p className="text-xs text-zinc-500">
-                  Create categories, upload category images or icons, and add dishes directly inside any category
+                  Create categories, upload category icons, and add dishes inside any category
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <form onSubmit={handleCreateCategory} className="flex items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                <form onSubmit={handleCreateCategory} className="flex items-center gap-2 w-full sm:w-auto">
                   <input
                     type="text"
                     value={newCategoryName}
                     onChange={(e) => setNewCategoryName(e.target.value)}
-                    placeholder="New category name (e.g. Combos)"
+                    placeholder="New category name"
                     maxLength={60}
-                    className="min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl w-48 sm:w-52"
+                    className="min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl flex-1 min-w-0 sm:w-48"
                   />
                   <button
                     type="submit"
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <FolderPlus className="w-3.5 h-3.5" />
-                    Quick Add
+                    Add
                   </button>
                 </form>
                 <button
                   type="button"
                   onClick={() => openCategoryModal()}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#FF5A1F] bg-orange-50 hover:bg-orange-100 rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#FF5A1F] bg-orange-50 hover:bg-orange-100 rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   <ImagePlus className="w-3.5 h-3.5" />
                   Add + Icon
@@ -1608,74 +1692,70 @@ export function OwnerDashboardView({
 
       {/* TAB 3: DEDICATED AVAILABILITY SECTION */}
       {tab === 'availability' && (
-        <div className="space-y-5">
-          <div className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-zinc-950">
-                Item Availability Control
-              </h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                Quickly mark dishes Available or Unavailable (Sold Out) in one tap across the live customer menu
-              </p>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="relative sm:col-span-8">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={availSearch}
+                onChange={(e) => setAvailSearch(e.target.value)}
+                placeholder="Search item..."
+                className="min-h-[44px] pl-10 pr-4 text-sm bg-white border border-zinc-200 rounded-2xl w-full focus:outline-none focus:border-[#FF5A1F]"
+              />
             </div>
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={availSearch}
-                  onChange={(e) => setAvailSearch(e.target.value)}
-                  placeholder="Find item..."
-                  className="min-h-[40px] pl-9 pr-3 text-xs border border-zinc-300 rounded-xl w-44"
-                />
-              </div>
-              <select
-                value={availCategory}
-                onChange={(e) => setAvailCategory(e.target.value)}
-                className="min-h-[40px] px-3 text-xs border border-zinc-300 rounded-xl bg-white"
-              >
-                <option value="All">All Categories</option>
-                {allCategoryNames.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              value={availCategory}
+              onChange={(e) => setAvailCategory(e.target.value)}
+              className="sm:col-span-4 min-h-[44px] px-3.5 text-sm bg-white border border-zinc-200 rounded-2xl w-full focus:outline-none focus:border-[#FF5A1F]"
+            >
+              <option value="All">All Categories</option>
+              {allCategoryNames.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {availabilityList.map((item) => (
-              <div
-                key={item.id}
-                className="bg-white border border-zinc-200 rounded-2xl p-4 flex items-center justify-between gap-4"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-zinc-950 truncate">{item.name}</p>
-                  <p className="text-xs text-zinc-500">
-                    {item.category} · {formatMoney(getEffectivePrice(item), cur)}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={togglingAvailId === item.id}
-                  onClick={() => handleToggleAvailability(item)}
-                  className={`min-h-[44px] px-4 py-2 text-xs font-semibold rounded-full border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
-                    item.available
-                      ? 'bg-[#22A447] text-white border-[#22A447] hover:bg-emerald-700'
-                      : 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100'
-                  }`}
+          {availabilityList.length === 0 ? (
+            <div className="bg-white border border-zinc-200 rounded-2xl p-8 text-center">
+              <p className="text-sm font-medium text-zinc-700">No items match your filter</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {availabilityList.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-white border border-zinc-200 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3"
                 >
-                  {togglingAvailId === item.id
-                    ? 'Updating...'
-                    : item.available
-                      ? 'Available (Tap to Pause)'
-                      : 'Unavailable · Sold Out'}
-                </button>
-              </div>
-            ))}
-          </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-zinc-950 truncate">{item.name}</p>
+                    <p className="text-xs text-zinc-500 truncate">
+                      {item.category} · {formatMoney(getEffectivePrice(item, [], item.sizes?.[0]), cur)}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={togglingAvailId === item.id}
+                    onClick={() => handleToggleAvailability(item)}
+                    className={`min-h-[42px] px-4 py-1.5 text-xs font-semibold rounded-full border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                      item.available
+                        ? 'bg-[#22A447] text-white border-[#22A447] hover:bg-emerald-700'
+                        : 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100'
+                    }`}
+                  >
+                    {togglingAvailId === item.id
+                      ? 'Updating...'
+                      : item.available
+                        ? 'Available'
+                        : 'Sold Out'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -2205,147 +2285,309 @@ export function OwnerDashboardView({
         </div>
       )}
 
-      {/* TAB 6: ORDERS LEDGER */}
+      {/* TAB 6: ORDERS LEDGER (Compact Order ID, Payment, Total -> Click to inspect & update) */}
       {tab === 'orders' && (
-        <div className="bg-white border border-zinc-200 rounded-2xl overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500">
-              <tr>
-                <th className="py-3 px-4 font-medium">Order #</th>
-                <th className="py-3 px-4 font-medium">Guest / Table</th>
-                <th className="py-3 px-4 font-medium">Status</th>
-                <th className="py-3 px-4 font-medium">Payment</th>
-                <th className="py-3 px-4 font-medium text-right">Total</th>
-                <th className="py-3 px-4 font-medium text-right">Receipt</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {orders.map((order) => (
-                <tr key={order.id} className="hover:bg-zinc-50/70">
-                  <td className="py-3 px-4">
-                    <span className="font-mono font-semibold text-zinc-900">
-                      {order.orderNumber}
+        <div className="space-y-3">
+          {orders.length === 0 ? (
+            <div className="bg-white border border-zinc-200 rounded-2xl p-10 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-zinc-900">No orders yet</p>
+              <p className="text-xs text-zinc-500">
+                Customer orders appear here in real time as soon as they are placed.
+              </p>
+            </div>
+          ) : (
+            <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden divide-y divide-zinc-100">
+              <div className="grid grid-cols-12 items-center gap-2 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                <span className="col-span-4">Order ID</span>
+                <span className="col-span-4">Payment</span>
+                <span className="col-span-4 text-right">Total</span>
+              </div>
+
+              {orders.map((order) => {
+                const paymentBadge =
+                  order.paymentStatus === 'paid'
+                    ? 'Paid'
+                    : order.paymentStatus === 'awaiting_verification'
+                      ? 'Verify'
+                      : 'Due';
+
+                return (
+                  <button
+                    key={order.id}
+                    type="button"
+                    onClick={() => setSelectedOrderId(order.id)}
+                    className="w-full grid grid-cols-12 items-center gap-2 px-4 py-3.5 text-left hover:bg-zinc-50 active:bg-zinc-100/70 transition-colors cursor-pointer"
+                  >
+                    <div className="col-span-4 min-w-0">
+                      <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 truncate block">
+                        #{order.orderNumber}
+                      </span>
+                    </div>
+
+                    <div className="col-span-4 min-w-0 flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                          order.paymentStatus === 'paid'
+                            ? 'bg-emerald-50 text-[#22A447]'
+                            : order.paymentStatus === 'awaiting_verification'
+                              ? 'bg-orange-50 text-[#FF5A1F]'
+                              : 'bg-[#F5F5F7] text-zinc-700'
+                        }`}
+                      >
+                        {paymentBadge}
+                      </span>
+                    </div>
+
+                    <div className="col-span-4 flex items-center justify-end gap-1.5">
+                      <span className="font-mono text-xs sm:text-sm font-bold text-zinc-950 tabular-nums">
+                        {formatMoney(order.totalAmount, cur)}
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Order Details Modal / Mobile Bottom Sheet */}
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Order ${selectedOrder.orderNumber}`}
+        >
+          <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-zinc-500">
+                  {formatTimestamp(selectedOrder.createdAt)}
+                </p>
+                <h2 className="text-base sm:text-lg font-bold font-mono text-zinc-950 truncate">
+                  Order #{selectedOrder.orderNumber}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrderId(null)}
+                className="w-9 h-9 rounded-full bg-[#F5F5F7] hover:bg-zinc-200 flex items-center justify-center text-zinc-700 cursor-pointer shrink-0"
+                aria-label="Close order details"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* Guest & Channel */}
+              <div className="p-3.5 rounded-2xl bg-[#F5F5F7] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-zinc-950 truncate">
+                    {selectedOrder.customerName}
+                  </p>
+                  <p className="text-xs text-zinc-600 truncate">
+                    {selectedOrder.orderType === 'dine-in'
+                      ? `Dine-In · Table ${selectedOrder.tableNumber || ''}`
+                      : selectedOrder.orderType === 'delivery'
+                        ? 'Delivery'
+                        : 'Pickup / Takeaway'}
+                    {selectedOrder.customerPhone ? ` · ${selectedOrder.customerPhone}` : ''}
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold capitalize shrink-0 ${
+                    selectedOrder.status === 'completed'
+                      ? 'bg-emerald-100 text-[#22A447]'
+                      : selectedOrder.status === 'cancelled'
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-white text-zinc-900'
+                  }`}
+                >
+                  {selectedOrder.status}
+                </span>
+              </div>
+
+              {/* Full Item Details */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                  Items ({selectedOrder.items.reduce((s, it) => s + it.quantity, 0)})
+                </p>
+                <div className="border border-zinc-200/80 rounded-2xl divide-y divide-zinc-100">
+                  {selectedOrder.items.map((item, idx) => (
+                    <div
+                      key={`${item.menuItemId}_${idx}`}
+                      className="p-3.5 flex items-start justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-sm font-bold text-zinc-950">
+                          <span className="font-mono text-[#FF5A1F] mr-1.5">
+                            {item.quantity}×
+                          </span>
+                          {item.name}
+                        </p>
+                        {item.customizations && item.customizations.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {item.customizations.map((c, cIdx) => (
+                              <span
+                                key={cIdx}
+                                className="px-2 py-0.5 rounded-full bg-[#F5F5F7] text-[10px] font-medium text-zinc-700"
+                              >
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {item.notes && (
+                          <p className="text-[11px] text-zinc-500">Note: {item.notes}</p>
+                        )}
+                      </div>
+                      <span className="font-mono text-sm font-bold text-zinc-950 tabular-nums shrink-0">
+                        {formatMoney(item.lineTotal, cur)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Totals Summary */}
+              <div className="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-1 text-xs">
+                <div className="flex justify-between text-zinc-600">
+                  <span>Subtotal</span>
+                  <span className="font-mono tabular-nums">
+                    {formatMoney(selectedOrder.subtotal, cur)}
+                  </span>
+                </div>
+                {selectedOrder.discountAmount > 0 && (
+                  <div className="flex justify-between text-[#22A447] font-semibold">
+                    <span>
+                      Discount {selectedOrder.offerCode ? `(${selectedOrder.offerCode})` : ''}
                     </span>
-                    <div className="text-[11px] text-zinc-500">{formatTimestamp(order.createdAt)}</div>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="font-medium text-zinc-900">{order.customerName}</div>
-                    <div className="text-[11px] text-zinc-500">
-                      {order.orderType === 'dine-in'
-                        ? `Dine-In · ${order.tableNumber || 'Table'}`
-                        : order.orderType === 'delivery'
-                          ? 'Delivery'
-                          : 'Pickup'}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4">
-                    <select
-                      value={order.status}
-                      onChange={async (e) => {
-                        const nextStatus = e.target.value as OrderStatus;
-                        setError('');
-                        try {
-                          await updateOrderByStaffOrOwner(order.id, { status: nextStatus });
-                          if (order.orderType === 'dine-in' && order.tableId) {
-                            const targetTable = tables.find((t) => t.id === order.tableId);
-                            if (targetTable) {
-                              if (nextStatus === 'preparing') {
-                                await saveTable(
-                                  {
-                                    tableNumber: targetTable.tableNumber,
-                                    tableCode: targetTable.tableCode,
-                                    zone: targetTable.zone,
-                                    capacity: targetTable.capacity,
-                                    status: 'occupied',
-                                    currentOrderId: order.id,
-                                  },
-                                  targetTable.id
-                                );
-                              } else if (nextStatus === 'completed' || nextStatus === 'cancelled') {
-                                await saveTable(
-                                  {
-                                    tableNumber: targetTable.tableNumber,
-                                    tableCode: targetTable.tableCode,
-                                    zone: targetTable.zone,
-                                    capacity: targetTable.capacity,
-                                    status: 'cleaning',
-                                    currentOrderId: '',
-                                  },
-                                  targetTable.id
-                                );
-                              }
-                            }
-                          }
-                          showToast(`${order.orderNumber} marked ${nextStatus}.`);
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : 'Unable to update order.');
-                        }
-                      }}
-                      className="px-2.5 py-1 text-xs border border-zinc-300 rounded-lg bg-white"
-                    >
-                      <option value="placed">Placed</option>
-                      <option value="preparing">Preparing</option>
-                      <option value="ready">Ready</option>
-                      <option value="served">Served</option>
-                      <option value="completed">Completed</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="flex items-center gap-2">
-                      <span className="capitalize text-zinc-700">{order.paymentMethod}</span>
-                      {order.paymentStatus === 'paid' ? (
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#22A447] font-semibold">
-                          Verified Paid
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setError('');
-                            try {
-                              await updateOrderByStaffOrOwner(order.id, {
-                                paymentStatus: 'paid',
-                                paymentRef:
-                                  order.paymentRef || `OWNER-${order.paymentMethod.toUpperCase()}`,
-                              });
-                              showToast(`${order.orderNumber} marked paid.`);
-                            } catch (err) {
-                              setError(
-                                err instanceof Error ? err.message : 'Unable to confirm payment.'
-                              );
-                            }
-                          }}
-                          className={`px-3 py-1 rounded-full font-semibold cursor-pointer ${
-                            order.paymentStatus === 'awaiting_verification'
-                              ? 'bg-[#22A447] text-white'
-                              : 'bg-orange-50 text-[#FF5A1F] border border-orange-200'
-                          }`}
-                        >
-                          {order.paymentStatus === 'awaiting_verification'
-                            ? 'Verify UPI Paid'
-                            : 'Mark Paid'}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
-                    {formatMoney(order.totalAmount, cur)}
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onOpenReceipt(order)}
-                      className="inline-flex items-center gap-1 px-3 py-1 bg-[#F5F5F7] hover:bg-zinc-200 rounded-full text-zinc-800 cursor-pointer"
-                    >
-                      <Printer className="w-3 h-3" />
-                      Print
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <span className="font-mono tabular-nums">
+                      -{formatMoney(selectedOrder.discountAmount, cur)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-bold text-zinc-950 pt-1.5 border-t border-zinc-200">
+                  <span>Total Amount</span>
+                  <span className="font-mono tabular-nums">
+                    {formatMoney(selectedOrder.totalAmount, cur)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Update Order Status */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                  Update Order Status
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'placed', label: 'Placed' },
+                      { id: 'preparing', label: 'Preparing' },
+                      { id: 'ready', label: 'Ready' },
+                      { id: 'served', label: 'Served' },
+                      { id: 'completed', label: 'Completed' },
+                      { id: 'cancelled', label: 'Cancelled' },
+                    ] as { id: OrderStatus; label: string }[]
+                  ).map((st) => {
+                    const active = selectedOrder.status === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        disabled={updatingOrderId === selectedOrder.id}
+                        onClick={() => handleOrderStatusChange(selectedOrder, st.id)}
+                        className={`min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-60 ${
+                          active
+                            ? st.id === 'cancelled'
+                              ? 'bg-red-600 text-white border-red-600'
+                              : st.id === 'completed'
+                                ? 'bg-[#22A447] text-white border-[#22A447]'
+                                : 'bg-[#FF5A1F] text-white border-[#FF5A1F]'
+                            : 'bg-white text-zinc-800 border-zinc-200 hover:bg-zinc-50'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Payment Status & Verification */}
+              <div className="p-4 rounded-2xl border border-zinc-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-zinc-950 capitalize">
+                      {selectedOrder.paymentMethod === 'upi'
+                        ? 'UPI Payment'
+                        : selectedOrder.paymentMethod === 'table'
+                          ? 'Pay at Table'
+                          : selectedOrder.paymentMethod === 'counter'
+                            ? selectedOrder.orderType === 'delivery'
+                              ? 'Pay on Delivery'
+                              : 'Pay at Counter'
+                            : selectedOrder.paymentMethod}
+                    </p>
+                    {selectedOrder.paymentRef && (
+                      <p className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                        Ref: {selectedOrder.paymentRef}
+                      </p>
+                    )}
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                      selectedOrder.paymentStatus === 'paid'
+                        ? 'bg-emerald-50 text-[#22A447]'
+                        : selectedOrder.paymentStatus === 'awaiting_verification'
+                          ? 'bg-orange-50 text-[#FF5A1F]'
+                          : 'bg-[#F5F5F7] text-zinc-700'
+                    }`}
+                  >
+                    {selectedOrder.paymentStatus === 'paid'
+                      ? 'Verified Paid'
+                      : selectedOrder.paymentStatus === 'awaiting_verification'
+                        ? 'Verification Pending'
+                        : 'Pending'}
+                  </span>
+                </div>
+
+                {selectedOrder.paymentStatus !== 'paid' && (
+                  <button
+                    type="button"
+                    disabled={updatingOrderId === selectedOrder.id}
+                    onClick={() => handleConfirmOrderPayment(selectedOrder)}
+                    className="w-full min-h-[44px] rounded-full text-xs font-semibold text-white bg-[#22A447] hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                  >
+                    {selectedOrder.paymentStatus === 'awaiting_verification'
+                      ? 'Verify UPI Paid'
+                      : 'Mark Payment Paid'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-zinc-100 bg-white flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenReceipt(selectedOrder)}
+                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                View / Print E-Receipt
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedOrderId(null)}
+                className="min-h-[44px] px-5 rounded-full bg-[#F5F5F7] text-zinc-800 text-xs font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -2354,7 +2596,7 @@ export function OwnerDashboardView({
         <div className="space-y-6">
           <form
             onSubmit={submitStaffForm}
-            className="bg-white border border-zinc-200 rounded-2xl p-6 space-y-4"
+            className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4"
           >
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-zinc-700" />
@@ -2448,7 +2690,80 @@ export function OwnerDashboardView({
             </div>
           </form>
 
-          <div className="bg-white border border-zinc-200 rounded-2xl overflow-x-auto">
+          {/* Mobile Staff Cards */}
+          <div className="md:hidden space-y-3">
+            {staff.length === 0 ? (
+              <div className="bg-white border border-zinc-200 rounded-2xl p-8 text-center text-xs text-zinc-500">
+                No staff members added yet.
+              </div>
+            ) : (
+              staff.map((m) => (
+                <div
+                  key={m.id}
+                  className="bg-white border border-zinc-200 rounded-2xl p-4 flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold text-zinc-950 truncate">{m.name}</p>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          m.active
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-zinc-100 text-zinc-600'
+                        }`}
+                      >
+                        {m.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                    <p className="text-xs font-mono text-zinc-600 truncate">{m.email}</p>
+                    <p className="text-[11px] text-zinc-500">
+                      {m.role} · {m.shift}
+                      {m.phone ? ` · ${m.phone}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingStaff(m);
+                        setSName(m.name);
+                        setSEmail(m.email);
+                        setSRole(m.role);
+                        setSPhone(m.phone);
+                        setSShift(m.shift);
+                        setSActive(m.active);
+                      }}
+                      className="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center text-zinc-700 cursor-pointer"
+                      aria-label={`Edit ${m.name}`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError('');
+                        try {
+                          await deleteStaffMember(m.id);
+                          showToast(`${m.name} removed.`);
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Unable to remove staff member.'
+                          );
+                        }
+                      }}
+                      className="w-8 h-8 rounded-full bg-red-50 flex items-center justify-center text-red-600 cursor-pointer"
+                      aria-label={`Remove ${m.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Staff Table */}
+          <div className="hidden md:block bg-white border border-zinc-200 rounded-2xl overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-500">
                 <tr>

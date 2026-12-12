@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   ChefHat,
   ChevronLeft,
   ClipboardList,
@@ -16,7 +17,7 @@ import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
 import { StorefrontView } from './components/StorefrontView';
 import { CustomerOrdersView } from './components/CustomerOrdersView';
 import { StaffKitchenView } from './components/StaffKitchenView';
-import { OwnerDashboardView } from './components/OwnerDashboardView';
+import { OwnerDashboardView, OwnerTab } from './components/OwnerDashboardView';
 import { SettingsView } from './components/SettingsView';
 import { PaymentModal } from './components/PaymentModal';
 import { ReceiptModal } from './components/ReceiptModal';
@@ -61,6 +62,7 @@ function RestaurantWorkspace() {
     useFirebase();
 
   const [view, setView] = useState<WorkspaceView>('storefront');
+  const [ownerTab, setOwnerTab] = useState<OwnerTab>('reports');
   const [liveSettings, setLiveSettings] = useState<RestaurantSettings | null>(null);
   const [liveCategories, setLiveCategories] = useState<MenuCategoryDoc[]>([]);
   const [liveMenu, setLiveMenu] = useState<MenuItem[]>([]);
@@ -280,10 +282,12 @@ function RestaurantWorkspace() {
     setView('storefront');
   };
 
-  const navItems: { id: WorkspaceView; label: string }[] = isOwner
+  const navItems: { id: WorkspaceView; label: string; tab?: OwnerTab }[] = isOwner
     ? [
-        { id: 'owner', label: 'Owner' },
+        { id: 'owner', label: 'Owner', tab: 'reports' },
+        { id: 'owner', label: `Orders${allOrders.length > 0 ? ` (${allOrders.length})` : ''}`, tab: 'orders' },
         { id: 'staff', label: 'Kitchen' },
+        { id: 'owner', label: 'Availability', tab: 'availability' },
         { id: 'settings', label: 'Settings' },
       ]
     : isStaff
@@ -303,6 +307,14 @@ function RestaurantWorkspace() {
       : view === 'orders' || view === 'menu'
         ? view
         : 'storefront';
+
+  const pendingOwnerOrdersCount = useMemo(
+    () =>
+      allOrders.filter(
+        (o) => o.status !== 'completed' && o.status !== 'cancelled'
+      ).length,
+    [allOrders]
+  );
 
   const loggedInDisplayName =
     user?.displayName?.trim() || (user?.email ? user.email.split('@')[0] : '');
@@ -380,14 +392,29 @@ function RestaurantWorkspace() {
             className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-600"
           >
             {navItems.map((item) => {
-              const active = activeView === item.id && !cartOpen;
+              const active =
+                item.tab !== undefined
+                  ? activeView === 'owner' &&
+                    (item.tab === 'reports'
+                      ? ownerTab !== 'orders' && ownerTab !== 'availability'
+                      : ownerTab === item.tab)
+                  : activeView === item.id && !cartOpen;
               return (
                 <button
-                  key={item.id}
+                  key={`${item.id}_${item.tab || item.label}`}
                   type="button"
                   onClick={() => {
                     setCartOpen(false);
                     if (item.id === 'menu') setMenuCategoryTarget(null);
+                    if (item.tab !== undefined) {
+                      if (item.tab === 'reports') {
+                        if (ownerTab === 'orders' || ownerTab === 'availability') {
+                          setOwnerTab('reports');
+                        }
+                      } else {
+                        setOwnerTab(item.tab);
+                      }
+                    }
                     setView(item.id);
                   }}
                   className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
@@ -422,6 +449,21 @@ function RestaurantWorkspace() {
           <div className="flex items-center gap-2 shrink-0">
             {isStaff ? (
               <>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => setView('settings')}
+                    aria-label="Restaurant Settings"
+                    title="Settings"
+                    className={`md:hidden w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                      activeView === 'settings'
+                        ? 'bg-[#FF5A1F] text-white'
+                        : 'bg-[#F5F5F7] text-zinc-700 hover:bg-zinc-200'
+                    }`}
+                  >
+                    <Settings className="w-4 h-4" />
+                  </button>
+                )}
                 <span className="hidden sm:inline-flex items-center px-3 py-1 rounded-full bg-orange-50 text-[#FF5A1F] text-xs font-semibold">
                   {isOwner ? 'Owner' : staffProfile?.role || 'Staff'}
                 </span>
@@ -431,7 +473,7 @@ function RestaurantWorkspace() {
                     await logout();
                     exitToEntryGate();
                   }}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-zinc-800 bg-[#F5F5F7] hover:bg-zinc-200 rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-zinc-800 bg-[#F5F5F7] hover:bg-zinc-200 rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>Sign Out</span>
@@ -540,6 +582,8 @@ function RestaurantWorkspace() {
             tables={tables}
             orders={allOrders}
             staff={staff}
+            activeTab={ownerTab}
+            onTabChange={setOwnerTab}
             isSamplePreview={isSamplePreview}
             onPublishStarter={async () => {
               await publishStarterRestaurantCatalog();
@@ -557,13 +601,21 @@ function RestaurantWorkspace() {
       {isOwner ? (
         <nav
           aria-label="Owner mobile navigation"
-          className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200 h-16 grid grid-cols-4 items-center px-2"
+          className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200 h-16 grid grid-cols-4 items-center px-1"
         >
           <button
             type="button"
-            onClick={() => setView('owner')}
+            onClick={() => {
+              if (ownerTab === 'orders' || ownerTab === 'availability') {
+                setOwnerTab('reports');
+              }
+              setView('owner');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
-              activeView === 'owner' ? 'text-[#FF5A1F]' : 'text-zinc-500'
+              activeView === 'owner' && ownerTab !== 'orders' && ownerTab !== 'availability'
+                ? 'text-[#FF5A1F]'
+                : 'text-zinc-500'
             }`}
           >
             <LayoutDashboard className="w-5 h-5" />
@@ -572,7 +624,34 @@ function RestaurantWorkspace() {
 
           <button
             type="button"
-            onClick={() => setView('staff')}
+            onClick={() => {
+              setOwnerTab('orders');
+              setView('owner');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`relative flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
+              activeView === 'owner' && ownerTab === 'orders'
+                ? 'text-[#FF5A1F]'
+                : 'text-zinc-500'
+            }`}
+          >
+            <span className="relative">
+              <ClipboardList className="w-5 h-5" />
+              {pendingOwnerOrdersCount > 0 && (
+                <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FF5A1F] text-white text-[9px] font-bold flex items-center justify-center">
+                  {pendingOwnerOrdersCount}
+                </span>
+              )}
+            </span>
+            <span className="text-[10px] font-semibold">Orders</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setView('staff');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
               activeView === 'staff' ? 'text-[#FF5A1F]' : 'text-zinc-500'
             }`}
@@ -583,25 +662,19 @@ function RestaurantWorkspace() {
 
           <button
             type="button"
-            onClick={() => setView('settings')}
+            onClick={() => {
+              setOwnerTab('availability');
+              setView('owner');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${
-              activeView === 'settings' ? 'text-[#FF5A1F]' : 'text-zinc-500'
+              activeView === 'owner' && ownerTab === 'availability'
+                ? 'text-[#FF5A1F]'
+                : 'text-zinc-500'
             }`}
           >
-            <Settings className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">Settings</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={async () => {
-              await logout();
-              exitToEntryGate();
-            }}
-            className="flex flex-col items-center justify-center gap-0.5 h-full text-zinc-500 cursor-pointer"
-          >
-            <LogOut className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">Sign Out</span>
+            <CheckCircle2 className="w-5 h-5" />
+            <span className="text-[10px] font-semibold">Availability</span>
           </button>
         </nav>
       ) : !isStaff ? (
