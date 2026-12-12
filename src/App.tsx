@@ -25,6 +25,8 @@ import { SettingsView } from './components/SettingsView';
 import { PaymentModal } from './components/PaymentModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { TableEntryGate } from './components/TableEntryGate';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { formatMoney } from './utils/billing';
 import {
   isBuzzerMuted,
@@ -566,6 +568,7 @@ function RestaurantWorkspace() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton restaurantName={settings.restaurantName} />
             {isStaff ? (
               <>
                 <button
@@ -1132,6 +1135,8 @@ function RestaurantWorkspace() {
           onClose={() => setReceiptOrder(null)}
         />
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }

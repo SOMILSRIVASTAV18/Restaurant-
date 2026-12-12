@@ -13,6 +13,8 @@ import { DiningTable, MenuItem, RestaurantSettings } from '../types';
 import { formatMoney, getEffectivePrice } from '../utils/billing';
 import { resolveTableByInput } from '../utils/tableCode';
 import { DishVisual } from './DishVisual';
+import { PWAInstallButton } from './PWAInstallButton';
+import { OfflineIndicator } from './OfflineIndicator';
 
 interface TableEntryGateProps {
   settings: RestaurantSettings;
@@ -214,7 +216,12 @@ export function TableEntryGate({
             {settings.restaurantName}
           </span>
         </div>
-        <span className="text-[11px] font-medium text-zinc-400 shrink-0">Order &amp; Dine</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton restaurantName={settings.restaurantName} />
+          <span className="text-[11px] font-medium text-zinc-400 hidden sm:inline">
+            Order &amp; Dine
+          </span>
+        </div>
       </header>
 
       {/* Main Centered Gate (1-col mobile, 2-col split on desktop) */}
@@ -487,6 +494,7 @@ export function TableEntryGate({
           </div>
         </div>
       )}
+      <OfflineIndicator />
     </div>
   );
 }
