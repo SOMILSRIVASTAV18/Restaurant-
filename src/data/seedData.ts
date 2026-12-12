@@ -202,10 +202,10 @@ export const STARTER_OFFERS: Omit<Offer, 'createdAt' | 'updatedAt'>[] = [
 ];
 
 export const STARTER_TABLES: Omit<DiningTable, 'updatedAt'>[] = [
-  { id: 'tbl_t01', tableNumber: 'T-01', zone: 'Main Hall', capacity: 2, status: 'available', currentOrderId: '' },
-  { id: 'tbl_t02', tableNumber: 'T-02', zone: 'Main Hall', capacity: 4, status: 'available', currentOrderId: '' },
-  { id: 'tbl_t03', tableNumber: 'T-03', zone: 'Patio', capacity: 4, status: 'available', currentOrderId: '' },
-  { id: 'tbl_t04', tableNumber: 'T-04', zone: 'Chef Counter', capacity: 2, status: 'available', currentOrderId: '' },
-  { id: 'tbl_t05', tableNumber: 'T-05', zone: 'Private Booth', capacity: 6, status: 'reserved', currentOrderId: '' },
-  { id: 'tbl_t06', tableNumber: 'T-06', zone: 'Patio', capacity: 4, status: 'available', currentOrderId: '' },
+  { id: 'tbl_t01', tableNumber: 'T-01', tableCode: 'K7M9P2', zone: 'Main Hall', capacity: 2, status: 'available', currentOrderId: '' },
+  { id: 'tbl_t02', tableNumber: 'T-02', tableCode: 'R4W8N3', zone: 'Main Hall', capacity: 4, status: 'available', currentOrderId: '' },
+  { id: 'tbl_t03', tableNumber: 'T-03', tableCode: 'H6T2V9', zone: 'Patio', capacity: 4, status: 'available', currentOrderId: '' },
+  { id: 'tbl_t04', tableNumber: 'T-04', tableCode: 'B5Y3Q8', zone: 'Chef Counter', capacity: 2, status: 'available', currentOrderId: '' },
+  { id: 'tbl_t05', tableNumber: 'T-05', tableCode: 'D9C4X7', zone: 'Private Booth', capacity: 6, status: 'reserved', currentOrderId: '' },
+  { id: 'tbl_t06', tableNumber: 'T-06', tableCode: 'M2F6J5', zone: 'Patio', capacity: 4, status: 'available', currentOrderId: '' },
 ];

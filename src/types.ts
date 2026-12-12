@@ -131,6 +131,7 @@ export interface Offer {
 export interface DiningTable {
   id: string;
   tableNumber: string;
+  tableCode?: string;
   zone: TableZone;
   capacity: number;
   status: TableStatus;

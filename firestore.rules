@@ -165,9 +165,10 @@ service cloud.firestore {
           'tableNumber', 'zone', 'capacity', 'status', 'currentOrderId', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'tableNumber', 'zone', 'capacity', 'status', 'currentOrderId', 'updatedAt'
+          'tableNumber', 'tableCode', 'zone', 'capacity', 'status', 'currentOrderId', 'updatedAt'
         ])
         && data.tableNumber is string && data.tableNumber.size() >= 1 && data.tableNumber.size() <= 24
+        && (!('tableCode' in data) || (data.tableCode is string && data.tableCode.size() >= 1 && data.tableCode.size() <= 12 && data.tableCode.matches('^[A-Za-z0-9\\-]+$')))
         && data.zone in ['Main Hall', 'Patio', 'Chef Counter', 'Private Booth']
         && data.capacity is number && data.capacity >= 1 && data.capacity <= 30
         && data.status in ['available', 'occupied', 'reserved', 'cleaning']

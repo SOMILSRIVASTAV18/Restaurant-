@@ -161,7 +161,7 @@ function RestaurantWorkspace() {
   }, [redirectToStaffAfterLogin, authReady, isStaff, isOwner]);
 
   const settings = liveSettings || DEFAULT_SETTINGS;
-  const isSamplePreview = liveMenu.length === 0;
+  const isSamplePreview = liveMenu.length === 0 || liveTables.length === 0;
   const categories: MenuCategoryDoc[] = useMemo(
     () => (liveCategories.length > 0 ? liveCategories : STARTER_CATEGORIES),
     [liveCategories]

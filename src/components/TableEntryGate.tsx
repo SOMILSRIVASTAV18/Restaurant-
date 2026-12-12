@@ -278,7 +278,7 @@ export function TableEntryGate({
                     setTableCode(e.target.value);
                     if (error) setError('');
                   }}
-                  placeholder="Enter table code (e.g. T-01)"
+                  placeholder="Enter 6-character code (e.g. K7M9P2)"
                   maxLength={32}
                   autoComplete="off"
                   className="w-full h-12 pl-11 pr-4 text-sm font-mono uppercase bg-[#F5F5F7] rounded-2xl border border-transparent focus:bg-white focus:border-[#FF5A1F] focus:outline-none"

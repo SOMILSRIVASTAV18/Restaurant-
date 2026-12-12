@@ -687,12 +687,19 @@ export async function saveTable(
 ): Promise<void> {
   const id = existingId || generateId('tbl').slice(0, 24);
   const path = `tables/${id}`;
+  const cleanCode = clampStr((table.tableCode || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), 12);
+  const validZones = ['Main Hall', 'Patio', 'Chef Counter', 'Private Booth'] as const;
+  const validStatuses = ['available', 'occupied', 'reserved', 'cleaning'] as const;
+  const zone = validZones.includes(table.zone) ? table.zone : 'Main Hall';
+  const status = validStatuses.includes(table.status) ? table.status : 'available';
+
   try {
     await setDoc(doc(db, 'tables', id), {
-      tableNumber: clampStr(table.tableNumber, 24),
-      zone: table.zone,
+      tableNumber: clampStr(table.tableNumber, 24) || 'T-01',
+      ...(cleanCode ? { tableCode: cleanCode } : {}),
+      zone,
       capacity: Math.max(1, Math.min(30, Number(table.capacity) || 2)),
-      status: table.status,
+      status,
       currentOrderId: clampStr(table.currentOrderId || '', 128),
       updatedAt: serverTimestamp(),
     });
@@ -701,14 +708,33 @@ export async function saveTable(
   }
 }
 
+export async function updateTableCode(table: DiningTable, tableCode: string): Promise<void> {
+  const cleanCode = clampStr(tableCode.toUpperCase().replace(/[^A-Z0-9]/g, ''), 12);
+  await saveTable(
+    {
+      tableNumber: table.tableNumber,
+      tableCode: cleanCode,
+      zone: table.zone,
+      capacity: table.capacity,
+      status: table.status,
+      currentOrderId: table.currentOrderId || '',
+    },
+    table.id
+  );
+}
+
 export async function updateTableStatus(
   tableId: string,
   status: TableStatus,
   currentOrderId = ''
 ): Promise<void> {
+  if (!tableId) return;
   const path = `tables/${tableId}`;
   try {
-    await updateDoc(doc(db, 'tables', tableId), {
+    const ref = doc(db, 'tables', tableId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    await updateDoc(ref, {
       status,
       currentOrderId: clampStr(currentOrderId, 128),
       updatedAt: serverTimestamp(),

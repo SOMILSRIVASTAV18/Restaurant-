@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   Clock,
@@ -110,6 +110,8 @@ export function StorefrontView({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeOfferSlide, setActiveOfferSlide] = useState(0);
   const [offerPaused, setOfferPaused] = useState(false);
+  const offerSwipeStartXRef = useRef<number | null>(null);
+  const offerSwipeStartYRef = useRef<number | null>(null);
 
   // Dish Detail, Size & Customization Sheet
   const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
@@ -303,7 +305,7 @@ export function StorefrontView({
       .map((c) => c.id)
       .sort()
       .join('|');
-    const cartKey = `${item.id}__${resolvedSize?.id || ''}__${customIds}`;
+    const cartKey = `${item.id}__${resolvedSize?.id || resolvedSize?.name || ''}__${customIds}`;
 
     setCart((prev) => {
       const existing = prev.find((c) => c.cartKey === cartKey);
@@ -347,9 +349,12 @@ export function StorefrontView({
   };
 
   const updateCartKeyQty = (entry: CartItem, delta: number, askConfirmOnZero = true) => {
-    if (delta < 0 && entry.quantity <= 1 && askConfirmOnZero) {
-      setConfirmRemoveItem(entry);
-      return;
+    if (delta < 0 && askConfirmOnZero) {
+      const latestEntry = cart.find((c) => c.cartKey === entry.cartKey) || entry;
+      if (latestEntry.quantity <= 1) {
+        setConfirmRemoveItem(latestEntry);
+        return;
+      }
     }
     setCart((prev) =>
       prev
@@ -360,11 +365,24 @@ export function StorefrontView({
     );
   };
 
-  const decrementSimpleDish = (menuItemId: string) => {
-    const match = cart.find((c) => c.menuItem.id === menuItemId);
-    if (match) {
-      updateCartKeyQty(match, -1, false);
-    }
+  const decrementDish = (menuItemId: string) => {
+    setCart((prev) => {
+      let targetIdx = -1;
+      for (let i = prev.length - 1; i >= 0; i -= 1) {
+        if (prev[i].menuItem.id === menuItemId) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx === -1) return prev;
+      const target = prev[targetIdx];
+      if (target.quantity <= 1) {
+        return prev.filter((_, idx) => idx !== targetIdx);
+      }
+      return prev.map((entry, idx) =>
+        idx === targetIdx ? { ...entry, quantity: entry.quantity - 1 } : entry
+      );
+    });
   };
 
   const bill = useMemo(
@@ -598,10 +616,65 @@ export function StorefrontView({
                 <div
                   style={{ backgroundColor: offerBgHex }}
                   onMouseEnter={() => setOfferPaused(true)}
-                  onMouseLeave={() => setOfferPaused(false)}
-                  onTouchStart={() => setOfferPaused(true)}
-                  onTouchEnd={() => setOfferPaused(false)}
-                  className={`relative overflow-hidden rounded-3xl p-5 sm:p-7 min-h-[172px] sm:min-h-[192px] flex items-center justify-between shadow-sm transition-colors duration-300 ${
+                  onMouseLeave={() => {
+                    setOfferPaused(false);
+                    offerSwipeStartXRef.current = null;
+                    offerSwipeStartYRef.current = null;
+                  }}
+                  onTouchStart={(e) => {
+                    setOfferPaused(true);
+                    const t = e.touches[0];
+                    if (t) {
+                      offerSwipeStartXRef.current = t.clientX;
+                      offerSwipeStartYRef.current = t.clientY;
+                    }
+                  }}
+                  onTouchEnd={(e) => {
+                    const t = e.changedTouches[0];
+                    const startX = offerSwipeStartXRef.current;
+                    const startY = offerSwipeStartYRef.current;
+                    offerSwipeStartXRef.current = null;
+                    offerSwipeStartYRef.current = null;
+                    setOfferPaused(false);
+                    if (!t || startX === null || startY === null || activeOffers.length <= 1) return;
+                    const dx = t.clientX - startX;
+                    const dy = t.clientY - startY;
+                    if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
+                      setActiveOfferSlide((prev) =>
+                        dx < 0
+                          ? (prev + 1) % activeOffers.length
+                          : (prev - 1 + activeOffers.length) % activeOffers.length
+                      );
+                    }
+                  }}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'touch') return;
+                    if ((e.target as HTMLElement).closest('button')) return;
+                    setOfferPaused(true);
+                    offerSwipeStartXRef.current = e.clientX;
+                    offerSwipeStartYRef.current = e.clientY;
+                  }}
+                  onPointerUp={(e) => {
+                    if (e.pointerType === 'touch') return;
+                    const startX = offerSwipeStartXRef.current;
+                    const startY = offerSwipeStartYRef.current;
+                    offerSwipeStartXRef.current = null;
+                    offerSwipeStartYRef.current = null;
+                    setOfferPaused(false);
+                    if (startX === null || startY === null || activeOffers.length <= 1) return;
+                    const dx = e.clientX - startX;
+                    const dy = e.clientY - startY;
+                    if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
+                      setActiveOfferSlide((prev) =>
+                        dx < 0
+                          ? (prev + 1) % activeOffers.length
+                          : (prev - 1 + activeOffers.length) % activeOffers.length
+                      );
+                    }
+                  }}
+                  className={`relative overflow-hidden rounded-3xl p-5 sm:p-7 min-h-[172px] sm:min-h-[192px] flex items-center justify-between shadow-sm transition-colors duration-300 touch-pan-y select-none ${
+                    activeOffers.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${
                     offerLightBg ? 'text-zinc-950 border border-zinc-200/80' : 'text-white'
                   }`}
                 >
@@ -856,20 +929,20 @@ export function StorefrontView({
 
                           {!item.available ? (
                             <span className="text-[11px] font-semibold text-zinc-400">Sold Out</span>
-                          ) : qty === 0 || requiresDetail ? (
+                          ) : qty === 0 ? (
                             <button
                               type="button"
                               onClick={() => handleQuickAddTap(item)}
                               className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
-                              {qty > 0 ? `${qty}` : 'Add'}
+                              Add
                             </button>
                           ) : (
-                            <div className="inline-flex items-center gap-1 bg-[#F5F5F7] rounded-full p-0.5">
+                            <div className="inline-flex items-center gap-1 bg-[#F5F5F7] rounded-full p-0.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => decrementSimpleDish(item.id)}
+                                onClick={() => decrementDish(item.id)}
                                 className="w-7 h-7 flex items-center justify-center bg-white text-zinc-800 rounded-full shadow-2xs cursor-pointer"
                                 aria-label="Decrease quantity"
                               >
@@ -880,7 +953,7 @@ export function StorefrontView({
                               </span>
                               <button
                                 type="button"
-                                onClick={() => addDishToCart(item, [], 1, null)}
+                                onClick={() => handleQuickAddTap(item)}
                                 className="w-7 h-7 flex items-center justify-center bg-[#FF5A1F] text-white rounded-full cursor-pointer"
                                 aria-label="Increase quantity"
                               >
@@ -1091,20 +1164,20 @@ export function StorefrontView({
                                   <span className="text-[11px] font-semibold text-zinc-400">
                                     Sold Out
                                   </span>
-                                ) : qty === 0 || requiresDetail ? (
+                                ) : qty === 0 ? (
                                   <button
                                     type="button"
                                     onClick={() => handleQuickAddTap(item)}
                                     className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#FF5A1F] hover:bg-[#E84D14] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
-                                    {qty > 0 ? `${qty}` : 'Add'}
+                                    Add
                                   </button>
                                 ) : (
-                                  <div className="inline-flex items-center gap-1 bg-[#F5F5F7] rounded-full p-0.5">
+                                  <div className="inline-flex items-center gap-1 bg-[#F5F5F7] rounded-full p-0.5 shrink-0">
                                     <button
                                       type="button"
-                                      onClick={() => decrementSimpleDish(item.id)}
+                                      onClick={() => decrementDish(item.id)}
                                       className="w-7 h-7 flex items-center justify-center bg-white text-zinc-800 rounded-full shadow-2xs cursor-pointer"
                                       aria-label="Decrease quantity"
                                     >
@@ -1115,7 +1188,7 @@ export function StorefrontView({
                                     </span>
                                     <button
                                       type="button"
-                                      onClick={() => addDishToCart(item, [], 1, null)}
+                                      onClick={() => handleQuickAddTap(item)}
                                       className="w-7 h-7 flex items-center justify-center bg-[#FF5A1F] text-white rounded-full cursor-pointer"
                                       aria-label="Increase quantity"
                                     >

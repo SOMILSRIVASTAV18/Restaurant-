@@ -12,6 +12,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  RefreshCw,
   Search,
   Star,
   Trash2,
@@ -37,6 +38,7 @@ import {
   TableZone,
 } from '../types';
 import { formatMoney, formatTimestamp, getEffectivePrice } from '../utils/billing';
+import { generateRandomTableCode } from '../utils/tableCode';
 import {
   deleteCategory,
   deleteMenuItem,
@@ -53,7 +55,7 @@ import {
   toggleMenuItemVeg,
   toggleOfferActive,
   updateOrderByStaffOrOwner,
-  updateTableStatus,
+  updateTableCode,
 } from '../services/firestoreService';
 
 interface OwnerDashboardViewProps {
@@ -595,15 +597,17 @@ export function OwnerDashboardView({
     if (!tNumber.trim()) return;
     try {
       await ensureLiveCatalog();
+      const newCode = generateRandomTableCode(tables);
       await saveTable({
         tableNumber: tNumber.trim(),
+        tableCode: newCode,
         zone: tZone,
         capacity: Number(tCap) || 4,
         status: 'available',
         currentOrderId: '',
       });
       setTNumber('');
-      showToast('Table added with QR code.');
+      showToast(`Table added with code ${newCode}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save table.');
     }
@@ -1756,7 +1760,17 @@ export function OwnerDashboardView({
                           setError('');
                           try {
                             await ensureLiveCatalog();
-                            await updateTableStatus(table.id, e.target.value as TableStatus, '');
+                            await saveTable(
+                              {
+                                tableNumber: table.tableNumber,
+                                tableCode: table.tableCode,
+                                zone: table.zone,
+                                capacity: table.capacity,
+                                status: e.target.value as TableStatus,
+                                currentOrderId: '',
+                              },
+                              table.id
+                            );
                             showToast(`Table ${table.tableNumber} updated.`);
                           } catch (err) {
                             setError(
@@ -1791,12 +1805,12 @@ export function OwnerDashboardView({
                     </div>
                   </div>
 
-                  {/* Table Scannable QR Code */}
+                  {/* Table Scannable QR Code & Random 6-Char Code */}
                   <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 flex flex-col items-center text-center gap-2">
                     <div className="bg-white p-2.5 rounded-xl border border-zinc-200">
                       <QRCodeSVG
                         id={`qr-svg-${table.id}`}
-                        value={tableUrl || table.tableNumber}
+                        value={tableUrl || table.tableCode || table.tableNumber}
                         size={132}
                         level="M"
                       />
@@ -1804,9 +1818,32 @@ export function OwnerDashboardView({
                     <p className="text-[11px] font-medium text-zinc-600">
                       Scan to order at Table {table.tableNumber}
                     </p>
-                    <p className="text-[11px] font-mono font-bold text-[#FF5A1F] bg-orange-50 px-2.5 py-0.5 rounded-full">
-                      Table Code: {table.tableNumber}
-                    </p>
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="text-xs font-mono font-bold tracking-widest text-[#FF5A1F] bg-orange-50 px-3 py-1 rounded-full">
+                        Code: {table.tableCode || table.tableNumber}
+                      </span>
+                      <button
+                        type="button"
+                        title="Generate new 6-character random table code"
+                        onClick={async () => {
+                          setError('');
+                          try {
+                            await ensureLiveCatalog();
+                            const nextCode = generateRandomTableCode(tables);
+                            await updateTableCode(table, nextCode);
+                            showToast(`Table ${table.tableNumber} code updated to ${nextCode}.`);
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to update table code.'
+                            );
+                          }
+                        }}
+                        className="w-7 h-7 rounded-full bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-600 flex items-center justify-center cursor-pointer"
+                        aria-label={`Regenerate table code for ${table.tableNumber}`}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
@@ -2210,12 +2247,32 @@ export function OwnerDashboardView({
                         try {
                           await updateOrderByStaffOrOwner(order.id, { status: nextStatus });
                           if (order.orderType === 'dine-in' && order.tableId) {
-                            const exists = tables.some((t) => t.id === order.tableId);
-                            if (exists) {
+                            const targetTable = tables.find((t) => t.id === order.tableId);
+                            if (targetTable) {
                               if (nextStatus === 'preparing') {
-                                await updateTableStatus(order.tableId, 'occupied', order.id);
+                                await saveTable(
+                                  {
+                                    tableNumber: targetTable.tableNumber,
+                                    tableCode: targetTable.tableCode,
+                                    zone: targetTable.zone,
+                                    capacity: targetTable.capacity,
+                                    status: 'occupied',
+                                    currentOrderId: order.id,
+                                  },
+                                  targetTable.id
+                                );
                               } else if (nextStatus === 'completed' || nextStatus === 'cancelled') {
-                                await updateTableStatus(order.tableId, 'cleaning', '');
+                                await saveTable(
+                                  {
+                                    tableNumber: targetTable.tableNumber,
+                                    tableCode: targetTable.tableCode,
+                                    zone: targetTable.zone,
+                                    capacity: targetTable.capacity,
+                                    status: 'cleaning',
+                                    currentOrderId: '',
+                                  },
+                                  targetTable.id
+                                );
                               }
                             }
                           }
